@@ -55,6 +55,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun RecipeDetailScreen(
     viewModel: RecipeViewModel,
+    isEditing: Boolean,
+    onEditingChange: (Boolean) -> Unit,
     onBackClick: () -> Unit
 ) {
     val recipe by viewModel.selectedRecipe.collectAsState()
@@ -71,8 +73,6 @@ fun RecipeDetailScreen(
         }
     }
 
-    var isEditing by remember { mutableStateOf(false) }
-
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
 
@@ -82,7 +82,7 @@ fun RecipeDetailScreen(
 
     BackHandler {
         if (isEditing) {
-            isEditing = false // Just cancel the edit
+            onEditingChange(false) // Just cancel the edit
         } else {
             viewModel.clearSelectedRecipe()
             onBackClick() // Back to the list
@@ -140,13 +140,13 @@ fun RecipeDetailScreen(
                     coroutineScope.launch {
                         val success = viewModel.saveRecipeToNotion(editedRecipe)
                         if (success) {
-                            isEditing = false
+                            onEditingChange(false)
                         }
                     }
                 }
             },
             onCancel = {
-                isEditing = false
+                onEditingChange(false)
             }
         )
     } else {
@@ -161,7 +161,7 @@ fun RecipeDetailScreen(
                 viewModel.toggleFavorite(recipe!!)
             },
             onEdit = {
-                isEditing = true
+                onEditingChange(true)
             },
             onDelete = {
                 showDeleteDialog = true

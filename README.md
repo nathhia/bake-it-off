@@ -1,15 +1,18 @@
 # Bake It Off 🧁
 
-App Android (Kotlin + Jetpack Compose) que transforma vídeos, imagens ou links
-compartilhados (TikTok, Instagram, etc.) em receitas estruturadas usando IA
+App Android (Kotlin + Jetpack Compose) que transforma vídeos e imagens (TikTok,
+Instagram, etc.) ou uma descrição em texto em receitas estruturadas usando IA
 (Gemini), e organiza tudo num banco de dados do Notion.
 
 ## Como funciona
 
-1. Compartilhe um vídeo/imagem/link de receita pro app (ou descreva o prato em
-   texto direto na tela inicial).
-2. O app comprime o vídeo, sobe pro Gemini e pede pra IA extrair a receita
-   estruturada (título, ingredientes, modo de preparo, tags, dicas).
+1. Compartilhe um vídeo ou imagens da receita pro app, ou descreva o prato em
+   texto direto na tela inicial. Ao compartilhar um link, ele preenche o campo
+   de link, mas você ainda precisa anexar o vídeo ou os prints: a IA não abre
+   o link, que só fica salvo junto com a receita.
+2. Com vídeo ou imagens, o app prepara a mídia (o vídeo é comprimido e enviado
+   pro Gemini) e a IA extrai a receita estruturada (título, ingredientes, modo
+   de preparo, tags, dicas). Com uma descrição, a IA cria a receita.
 3. Você revisa e salva no seu banco de dados do Notion.
 4. A partir daí, dá pra buscar, filtrar por tag/status/favorito, editar e
    apagar as receitas salvas — tudo sincronizado com o Notion.

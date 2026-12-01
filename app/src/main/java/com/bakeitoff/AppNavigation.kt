@@ -1,8 +1,13 @@
 package com.bakeitoff
 
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,10 +23,16 @@ fun BakeItOffApp(viewModel: RecipeViewModel) {
     val navController = rememberNavController()
 
     // A link shared from another app should land on the home form, even if she was
-    // browsing the list or a recipe when she hit share.
+    // browsing the list or a recipe when she hit share. If she's editing a recipe, leaving
+    // would discard her changes, so the link waits until she saves or cancels the edit.
+    val context = LocalContext.current
+    var isEditingRecipe by remember { mutableStateOf(false) }
     val sharedLink by viewModel.sharedLink.collectAsStateWithLifecycle()
-    LaunchedEffect(sharedLink) {
-        if (sharedLink != null) {
+    LaunchedEffect(sharedLink, isEditingRecipe) {
+        if (sharedLink == null) return@LaunchedEffect
+        if (isEditingRecipe) {
+            Toast.makeText(context, R.string.link_guardado_durante_edicao, Toast.LENGTH_LONG).show()
+        } else {
             navController.popBackStack("home", inclusive = false)
         }
     }
@@ -59,6 +70,8 @@ fun BakeItOffApp(viewModel: RecipeViewModel) {
         composable("recipe_details") {
             RecipeDetailScreen(
                 viewModel = viewModel,
+                isEditing = isEditingRecipe,
+                onEditingChange = { isEditingRecipe = it },
                 onBackClick = {
                     navController.popBackStack()
                 }

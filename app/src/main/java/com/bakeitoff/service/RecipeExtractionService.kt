@@ -117,6 +117,12 @@ class RecipeExtractionService : Service() {
             // PHASE 1: local preparation (video compression + image decoding)
             preparedMedia = app.mediaPreparer.prepare(applicationContext, uris)
 
+            // Without any usable media (e.g. a shared PDF), Gemini would get only the prompt
+            // and invent a recipe.
+            if (preparedMedia.compressedVideoUri == null && preparedMedia.bitmaps.isEmpty()) {
+                throw MediaPreparationException(getString(R.string.erro_sem_midia))
+            }
+
             val finalPrompt = buildExtractionPrompt(extraPrompt)
 
             // PHASE 2: network pipeline (upload, polling and extraction, with a silent re-upload on key rotation)

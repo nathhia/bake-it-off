@@ -382,7 +382,11 @@ fun InitialScreen(
         }
     }
 
-    val isMediaAttached = selectedUris.isNotEmpty() || linkText.isNotBlank()
+    val hasMedia = selectedUris.isNotEmpty()
+    // The link is only saved with the recipe — Gemini never sees it. Extracting from a link
+    // alone would make the AI invent a recipe, so a link requires media to go with it.
+    val isMissingMedia = !hasMedia && linkText.isNotBlank()
+    val isExtracting = hasMedia || isMissingMedia
 
     // Use a LazyColumn to get correct usability for fluid lists/forms
     LazyColumn(
@@ -419,6 +423,11 @@ fun InitialScreen(
                 value = linkText,
                 onValueChange = { onLinkChange(it) },
                 label = { Text(stringResource(R.string.link_tiktok_reels)) },
+                supportingText = if (isMissingMedia) {
+                    { Text(stringResource(R.string.link_precisa_de_midia)) }
+                } else {
+                    null
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -427,8 +436,8 @@ fun InitialScreen(
         // 4. Dynamic text input field
         item {
             // UI smarts: the copy changes based on whether media is attached
-            val dynamicLabel = if (isMediaAttached) stringResource(R.string.adaptacoes_receita) else stringResource(R.string.o_que_quer_comer)
-            val dynamicPlaceholder = if (isMediaAttached) stringResource(R.string.exemplo_adaptacao) else stringResource(R.string.exemplo_receita_texto)
+            val dynamicLabel = if (isExtracting) stringResource(R.string.adaptacoes_receita) else stringResource(R.string.o_que_quer_comer)
+            val dynamicPlaceholder = if (isExtracting) stringResource(R.string.exemplo_adaptacao) else stringResource(R.string.exemplo_receita_texto)
 
             OutlinedTextField(
                 value = extraInstruction,
@@ -448,7 +457,7 @@ fun InitialScreen(
                 onClick = {
                     if (!isSubmitting) {
                         isSubmitting = true // Locks the button immediately
-                        if (isMediaAttached) {
+                        if (hasMedia) {
                             onMediaSelected(selectedUris, linkText, extraInstruction)
                         } else if (extraInstruction.isNotBlank()) {
                             onTextOnlySubmit(extraInstruction)
@@ -456,14 +465,15 @@ fun InitialScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                // The button is disabled if there's no text OR it's already processing
-                enabled = !isSubmitting && (isMediaAttached || extraInstruction.isNotBlank())
+                // Disabled while processing, when a link has no media to go with it, or when
+                // there's neither media nor a description to work from
+                enabled = !isSubmitting && !isMissingMedia && (hasMedia || extraInstruction.isNotBlank())
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
                     Text(
-                        text = if (isMediaAttached) stringResource(R.string.extrair_da_midia) else stringResource(R.string.criar_receita_com_ia),
+                        text = if (isExtracting) stringResource(R.string.extrair_da_midia) else stringResource(R.string.criar_receita_com_ia),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

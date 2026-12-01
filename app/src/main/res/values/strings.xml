@@ -23,6 +23,8 @@
     <string name="passo_a_passo">Passo a Passo</string>
     <string name="salvar_no_notion">Salvar no Notion</string>
     <string name="link_tiktok_reels">Link do TikTok / Reels (Opcional)</string>
+    <string name="link_precisa_de_midia">Anexe o vídeo ou os prints da receita. A IA não consegue abrir o link.</string>
+    <string name="erro_sem_midia">Não encontrei nenhum vídeo ou imagem pra extrair a receita.</string>
     <string name="adaptacoes_receita">Adaptações na Receita (Opcional)</string>
     <string name="o_que_quer_comer">O que você quer comer?</string>
     <string name="exemplo_adaptacao">Ex: Trocar frango por grão de bico</string>
@@ -31,7 +33,7 @@
     <string name="criar_receita_com_ia">Criar Receita com IA ✨</string>
     <string name="ver_meu_caderno">Ver Meu Caderno de Receitas</string>
     <string name="o_que_vamos_preparar">O que vamos preparar?</string>
-    <string name="descricao_inicial">Insira um vídeo, link ou apenas descreva o prato desejado para a inteligência artificial estruturar sua receita.</string>
+    <string name="descricao_inicial">Anexe um vídeo ou imagens, ou apenas descreva o prato desejado para a inteligência artificial estruturar sua receita.</string>
     <string name="substituir_midias">Substituir Mídias</string>
     <string name="anexar_da_galeria">Anexar da Galeria</string>
     <string name="midias_selecionadas">%1$d mídia(s) selecionada(s)</string>
@@ -68,6 +70,7 @@
     <string name="salvar">Salvar</string>
     <string name="titulo_da_receita">Título da Receita</string>
     <string name="link_da_receita_label">Link da receita</string>
+    <string name="link_guardado_durante_edicao">Link guardado! Termine a edição pra usá-lo.</string>
     <string name="link_invalido">Não consegui abrir esse link. Confira se ele está completo.</string>
     <string name="adicionar_ingrediente">Adicionar Ingrediente</string>
     <string name="adicionar_ingrediente_em">Adicionar em %1$s</string>
