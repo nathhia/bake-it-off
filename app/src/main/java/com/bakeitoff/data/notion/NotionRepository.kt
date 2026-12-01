@@ -4,6 +4,7 @@ import android.util.Log
 import com.bakeitoff.data.model.RecipeTip
 import com.bakeitoff.data.model.Ingredient
 import com.bakeitoff.data.model.Recipe
+import com.bakeitoff.data.model.displayText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +49,7 @@ class NotionRepository(private val integrationToken: String, private val databas
     // null on failure — the caller uses that id to update the local list right
     // away, without depending on a new fetch (Notion's query API can take a few
     // seconds to "see" a page that was just created).
-    suspend fun saveRecipe(recipe: Recipe, originLink: String?): String? {
+    suspend fun saveRecipe(recipe: Recipe): String? {
         try {
 
             // ==========================================
@@ -58,23 +59,7 @@ class NotionRepository(private val integrationToken: String, private val databas
                 .groupBy { it.section }
                 .entries.joinToString("\n\n") { (section, ingredientList) ->
                     val sectionTitle = if (!section.isNullOrEmpty()) "**$section:**\n" else ""
-                    val items = ingredientList.joinToString("\n") { ing ->
-
-                        // Rebuilds the phrase if the AI split it, or uses it as-is if it came from Notion
-                        val ingredientText = if (ing.quantity.isNullOrBlank() && ing.unit.isNullOrBlank()) {
-                            ing.item
-                        } else {
-                            // Deliberately cast to nullable: Gson ignores Kotlin's non-null type
-                            // and can leave this null when the AI doesn't specify quantity/unit.
-                            val q = (ing.quantity as String?)?.trim() ?: ""
-                            val u = (ing.unit as String?)?.trim() ?: ""
-                            val connector = if (u.isNotEmpty() || q.any { it.isLetter() }) " de " else " "
-
-                            "$q $u$connector${ing.item}".replace(Regex("\\s+"), " ").trim()
-                        }
-
-                        "• $ingredientText"
-                    }
+                    val items = ingredientList.joinToString("\n") { ing -> "• ${ing.displayText()}" }
                     sectionTitle + items
                 }
 
@@ -91,7 +76,7 @@ class NotionRepository(private val integrationToken: String, private val databas
                 "$prefix ${tip.text}"
             }
 
-            val finalLink = originLink?.takeIf { it.isNotBlank() } ?: recipe.link
+            val finalLink = recipe.link?.trim()
 
             val properties = RecipeProperties(
                 name = NotionTitle(listOf(TextObject(TextContent(recipe.title)))),
@@ -103,7 +88,7 @@ class NotionRepository(private val integrationToken: String, private val databas
                 // Deliberately cast to nullable: the AI never includes "Status" in the
                 // extracted JSON, and Gson ignores Kotlin's default value, leaving status null here.
                 status = NotionStatus(StatusOption((recipe.status as String?) ?: "Não feito")), // Preserves current state
-                link = if (!finalLink.isNullOrBlank()) NotionUrl(finalLink) else null,
+                link = NotionUrl(finalLink?.takeIf { it.isNotBlank() }),
                 tips = NotionRichText(sliceForNotion(tipsString))
             )
 
@@ -134,16 +119,7 @@ class NotionRepository(private val integrationToken: String, private val databas
                         )
                     }
                     list.forEach { ing ->
-                        val ingredientText = if (ing.quantity.isNullOrBlank() && ing.unit.isNullOrBlank()) {
-                            ing.item
-                        } else {
-                            // Deliberately cast to nullable: Gson ignores Kotlin's non-null type
-                            // and can leave this null when the AI doesn't specify quantity/unit.
-                            val q = (ing.quantity as String?)?.trim() ?: ""
-                            val u = (ing.unit as String?)?.trim() ?: ""
-                            val connector = if (u.isNotEmpty() || q.any { it.isLetter() }) " de " else " "
-                            "$q $u$connector${ing.item}".replace(Regex("\\s+"), " ").trim()
-                        }
+                        val ingredientText = ing.displayText()
 
                         pageBlocks.add(
                             BulletedListBlock(

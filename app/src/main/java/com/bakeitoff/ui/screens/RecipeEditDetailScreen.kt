@@ -3,6 +3,7 @@ package com.bakeitoff.ui.screens
 import com.bakeitoff.data.model.RecipeTip
 import com.bakeitoff.data.model.Recipe
 import com.bakeitoff.data.model.Ingredient
+import com.bakeitoff.data.model.displayText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -57,13 +60,22 @@ fun RecipeEditDetailScreen(
     onCancel: () -> Unit
 ) {
     var title by remember { mutableStateOf(originalRecipe.title) }
+    var link by remember { mutableStateOf(originalRecipe.link ?: "") }
 
     val editableTags = remember { mutableStateListOf<String>().apply { addAll(originalRecipe.tags) } }
     var newTag by remember { mutableStateOf("") }
 
 
     // 1. State for ingredients, steps and tips
-    val editableIngredients = remember { mutableStateListOf<Ingredient>().apply { addAll(originalRecipe.ingredients) } }
+    // Flattens quantity/unit into item up front (same text displayText() would show) so the
+    // text field below always edits the full "300 g de tomate-cereja" string — a recipe fresh
+    // from extraction still has these as separate fields, and editing raw `item` alone would
+    // silently drop the quantity/unit the moment she touched the field.
+    val editableIngredients = remember {
+        mutableStateListOf<Ingredient>().apply {
+            addAll(originalRecipe.ingredients.map { it.copy(item = it.displayText(), quantity = "", unit = "") })
+        }
+    }
     val editableSteps = remember { mutableStateListOf<String>().apply { addAll(originalRecipe.steps) } }
 
     // State for the tips
@@ -83,6 +95,7 @@ fun RecipeEditDetailScreen(
                         // 2. Save every edit onto the final object
                         val updatedRecipe = originalRecipe.copy(
                             title = title,
+                            link = link.trim().ifEmpty { null },
                             tags = editableTags.toList(),
                             ingredients = editableIngredients.toList(),
                             steps = editableSteps.toList(),
@@ -111,6 +124,18 @@ fun RecipeEditDetailScreen(
                     label = { Text(stringResource(R.string.titulo_da_receita)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
+                )
+            }
+
+            // --- LINK ---
+            item {
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text(stringResource(R.string.link_da_receita_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
             }
 

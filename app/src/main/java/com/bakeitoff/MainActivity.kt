@@ -128,8 +128,8 @@ class MainActivity : ComponentActivity() {
                     // If the URI is null, try to extract it as text (a TikTok/Insta link)
                     val sharedText = it.getStringExtra(Intent.EXTRA_TEXT)
                     if (!sharedText.isNullOrBlank()) {
-                        Log.d("BakeItOffDebug", "Link detectado, enviando para o ViewModel: $sharedText")
-                        viewModel.processLink(sharedText)
+                        Log.d("BakeItOffDebug", "Link detectado, preenchendo o campo de link: $sharedText")
+                        viewModel.onLinkShared(sharedText)
                     }
                 }
             }

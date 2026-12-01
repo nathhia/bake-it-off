@@ -1,6 +1,7 @@
 package com.bakeitoff.ui.screens
 
 import com.bakeitoff.data.model.Recipe
+import com.bakeitoff.data.model.displayText
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -89,6 +90,17 @@ fun RecipeScreen(viewModel: RecipeViewModel, onNavigateToList: () -> Unit) {
     LaunchedEffect(Unit) {
         viewModel.uiEvent.collect { message ->
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Fills the link field with a link shared from TikTok/Instagram. Waits for the form to be
+    // on screen, so a share that lands mid-extraction doesn't get wiped by the Success reset below.
+    val sharedLink by viewModel.sharedLink.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedLink, uiState) {
+        val link = sharedLink
+        if (link != null && uiState is RecipeUiState.Initial) {
+            linkText = link
+            viewModel.consumeSharedLink()
         }
     }
 
@@ -286,19 +298,7 @@ fun ExtractedRecipePreview(recipe: Recipe, viewModel: RecipeViewModel) {
                                     .padding(start = if (section.isNullOrEmpty()) 0.dp else 8.dp) // Then apply the side indent
                             ) {
                                 Text("• ", fontWeight = FontWeight.Bold)
-
-                                val ingredientText = if (ing.quantity.isNullOrBlank() && ing.unit.isNullOrBlank()) {
-                                    ing.item
-                                } else {
-                                    // Deliberately cast to nullable: Gson ignores Kotlin's non-null type
-                                    // and can leave this null when the AI doesn't specify quantity/unit.
-                                    val q = (ing.quantity as String?)?.trim() ?: ""
-                                    val u = (ing.unit as String?)?.trim() ?: ""
-                                    val connector = if (u.isNotEmpty() || q.any { it.isLetter() }) " de " else " "
-                                    "$q $u$connector${ing.item}".replace(Regex("\\s+"), " ").trim()
-                                }
-
-                                Text(ingredientText)
+                                Text(ing.displayText())
                             }
                         }
                     }

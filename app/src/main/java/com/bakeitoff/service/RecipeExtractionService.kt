@@ -14,6 +14,7 @@ import com.bakeitoff.data.gemini.MediaPreparationException
 import com.bakeitoff.data.gemini.PreparedMedia
 import com.bakeitoff.data.model.Recipe
 import com.bakeitoff.notifications.NotificationHelper
+import com.bakeitoff.util.extractFirstUrl
 import com.bakeitoff.viewmodel.RecipeExtractionState
 import com.bakeitoff.viewmodel.RecipeJsonParser
 import com.bakeitoff.viewmodel.RecipeParseResult
@@ -108,7 +109,7 @@ class RecipeExtractionService : Service() {
         val uris = intent.getParcelableArrayListExtra(EXTRA_URIS, Uri::class.java) ?: arrayListOf()
         val extraPrompt = intent.getStringExtra(EXTRA_EXTRA_PROMPT)
 
-        RecipeExtractionState.setOriginLink(intent.getStringExtra(EXTRA_LINK_TEXT))
+        val originLink = intent.getStringExtra(EXTRA_LINK_TEXT)
         RecipeExtractionState.update(RecipeUiState.Uploading)
         var preparedMedia: PreparedMedia? = null
 
@@ -133,7 +134,7 @@ class RecipeExtractionService : Service() {
             }
 
             val finalState = when (outcome) {
-                is ExtractionOutcome.Success -> toUiState(RecipeJsonParser.parse(outcome.json))
+                is ExtractionOutcome.Success -> toUiState(RecipeJsonParser.parse(outcome.json)).withLink(originLink)
                 is ExtractionOutcome.Failure -> RecipeUiState.Error(outcome.message)
             }
             publishResult(finalState)
@@ -157,7 +158,7 @@ class RecipeExtractionService : Service() {
         if (recipeJson != null) {
             try {
                 val recipe = RecipeJsonParser.sanitize(Gson().fromJson(recipeJson, Recipe::class.java))
-                publishResult(RecipeUiState.Success(recipe))
+                publishResult(RecipeUiState.Success(recipe).withLink(extractFirstUrl(url)))
             } catch (e: Exception) {
                 publishResult(RecipeUiState.Error("A IA retornou um formato inesperado do link."))
             }
@@ -192,6 +193,13 @@ class RecipeExtractionService : Service() {
     private fun toUiState(result: RecipeParseResult): RecipeUiState = when (result) {
         is RecipeParseResult.Success -> RecipeUiState.Success(result.recipe)
         is RecipeParseResult.Failure -> RecipeUiState.Error(result.message)
+    }
+
+    // The recipe itself carries its source link from here on, so the edit screen can show and
+    // change it and saving never depends on leftover extraction state.
+    private fun RecipeUiState.withLink(link: String?): RecipeUiState {
+        if (this !is RecipeUiState.Success || link.isNullOrBlank()) return this
+        return copy(recipe = recipe.copy(link = link.trim()))
     }
 
     private fun buildExtractionPrompt(extraPrompt: String?): String {

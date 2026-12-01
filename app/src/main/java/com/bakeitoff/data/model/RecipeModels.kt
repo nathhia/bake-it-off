@@ -22,6 +22,23 @@ data class Ingredient(
     @SerializedName("secao") val section: String? = null
 )
 
+/**
+ * Reassembles "300 g de tomate-cereja" from the separate quantity/unit/item fields Gemini
+ * returns. Only worth combining for a freshly-extracted recipe still in memory: once a recipe
+ * round-trips through Notion (a single merged rich-text column), quantity/unit collapse back
+ * to "" and everything is already folded into item — see NotionRecipeMapper.parseIngredients.
+ */
+fun Ingredient.displayText(): String {
+    // Deliberately cast to nullable: Gson can leave these null despite their non-null Kotlin
+    // type when the AI omits a key (see RecipeJsonParser.sanitize) — same caveat as wherever
+    // else these fields get read.
+    val q = (quantity as String?)?.trim() ?: ""
+    val u = (unit as String?)?.trim() ?: ""
+    if (q.isEmpty() && u.isEmpty()) return item
+    val connector = if (u.isNotEmpty() || q.any { it.isLetter() }) " de " else " "
+    return "$q $u$connector$item".replace(Regex("\\s+"), " ").trim()
+}
+
 data class RecipeTip(
     @SerializedName("texto") val text: String,
     @SerializedName("fonte") val source: String, // e.g.: "Video", "IA", "Comunidade"

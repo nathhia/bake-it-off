@@ -2,8 +2,11 @@ package com.bakeitoff.ui.screens
 
 import com.bakeitoff.data.model.Ingredient
 import com.bakeitoff.data.model.Recipe
+import com.bakeitoff.data.model.displayText
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -329,7 +332,7 @@ fun RecipeDetailContent(
                             modifier = Modifier.padding(end = 8.dp)
                         )
                         Text(
-                            text = ingredient.item.trim(),
+                            text = ingredient.displayText(),
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
@@ -393,7 +396,12 @@ fun RecipeDetailContent(
                             .fillMaxWidth()
                             .clickable {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(recipe.link))
-                                context.startActivity(intent)
+                                try {
+                                    context.startActivity(intent)
+                                } catch (e: ActivityNotFoundException) {
+                                    // The link is free text, so it may not be a URL any app can open.
+                                    Toast.makeText(context, R.string.link_invalido, Toast.LENGTH_SHORT).show()
+                                }
                             }
                             .padding(vertical = 8.dp)
                     )

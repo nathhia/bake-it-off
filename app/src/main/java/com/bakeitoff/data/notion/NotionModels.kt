@@ -1,6 +1,10 @@
 package com.bakeitoff.data.notion
 
+import com.google.gson.TypeAdapter
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 
 // Main payload we send to the API
 data class NotionCreatePageRequest(
@@ -34,7 +38,40 @@ data class NotionMultiSelect(@SerializedName("multi_select") val multiSelect: Li
 data class TextObject(val text: TextContent)
 data class TextContent(val content: String)
 data class SelectOption(val name: String)
-data class NotionUrl(val url: String)
+// A null url means "clear the link". Gson drops nulls by default, which would send `{}` and
+// leave the old link in place on Notion, so this adapter always writes `"url": null` explicitly.
+@JsonAdapter(NotionUrlAdapter::class)
+data class NotionUrl(val url: String?)
+
+class NotionUrlAdapter : TypeAdapter<NotionUrl>() {
+    override fun write(out: JsonWriter, value: NotionUrl?) {
+        if (value == null) {
+            out.nullValue()
+            return
+        }
+        out.beginObject()
+        out.name("url")
+        val previous = out.serializeNulls
+        out.serializeNulls = true
+        if (value.url == null) out.nullValue() else out.value(value.url)
+        out.serializeNulls = previous
+        out.endObject()
+    }
+
+    override fun read(reader: JsonReader): NotionUrl {
+        var url: String? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() == "url" && reader.peek() != com.google.gson.stream.JsonToken.NULL) {
+                url = reader.nextString()
+            } else {
+                reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return NotionUrl(url)
+    }
+}
 data class NotionCheckbox(val checkbox: Boolean)
 data class StatusOption(val name: String)
 data class NotionStatus(val status: StatusOption)

@@ -14,6 +14,7 @@ import com.bakeitoff.data.gemini.MediaPreparer
 import com.bakeitoff.data.model.Recipe
 import com.bakeitoff.data.notion.NotionRepository
 import com.bakeitoff.service.RecipeExtractionService
+import com.bakeitoff.util.extractFirstUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +62,22 @@ class RecipeViewModel(
 
     fun resetToInitial() {
         RecipeExtractionState.resetToInitial()
+    }
+
+    // A link shared from TikTok/Instagram waits here until the home screen picks it up and
+    // fills the link field, so she can attach the downloaded video and screenshots before
+    // extracting — instead of extracting straight from the URL, which Gemini can't open.
+    private val _sharedLink = MutableStateFlow<String?>(null)
+    val sharedLink: StateFlow<String?> = _sharedLink.asStateFlow()
+
+    fun onLinkShared(sharedText: String) {
+        _sharedLink.value = extractFirstUrl(sharedText) ?: sharedText.trim()
+        // A leftover error screen would hide the form the link is meant to fill.
+        if (uiState.value is RecipeUiState.Error) resetToInitial()
+    }
+
+    fun consumeSharedLink() {
+        _sharedLink.value = null
     }
 
     fun processMediaUris(uris: List<Uri>, linkText: String?, extraPrompt: String?) {
@@ -225,7 +242,7 @@ class RecipeViewModel(
     suspend fun saveRecipeToNotion(recipe: Recipe): Boolean {
         _isSavingToNotion.value = true
         try {
-            val pageId = notionRepository.saveRecipe(recipe, RecipeExtractionState.originLink)
+            val pageId = notionRepository.saveRecipe(recipe)
             if (pageId != null) {
                 _uiEvent.emit("Receita salva no Notion! 🎉")
                 val savedRecipe = recipe.copy(id = pageId)

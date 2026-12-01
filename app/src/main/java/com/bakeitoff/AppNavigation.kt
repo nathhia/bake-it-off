@@ -1,6 +1,9 @@
 package com.bakeitoff
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -13,6 +16,15 @@ import com.bakeitoff.viewmodel.RecipeViewModel
 fun BakeItOffApp(viewModel: RecipeViewModel) {
     // This is the "engine" that controls navigation between screens
     val navController = rememberNavController()
+
+    // A link shared from another app should land on the home form, even if she was
+    // browsing the list or a recipe when she hit share.
+    val sharedLink by viewModel.sharedLink.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedLink) {
+        if (sharedLink != null) {
+            navController.popBackStack("home", inclusive = false)
+        }
+    }
 
     NavHost(navController = navController, startDestination = "home") {
 

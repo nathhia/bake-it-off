@@ -1,93 +1,108 @@
 package com.bakeitoff.data.gemini
 
 import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.RequestOptions
-import com.google.ai.client.generativeai.type.content
-import com.google.ai.client.generativeai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.minutes
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
+/**
+ * Talks to the Gemini REST API directly over OkHttp instead of through
+ * com.google.ai.client.generativeai — Google archived that SDK in Dec 2025, and it has a real
+ * bug where RequestOptions(timeout = 3.minutes) doesn't actually apply to the underlying
+ * transport for multimodal calls: it silently caps out around 80s regardless, which meant
+ * video extraction requests (which legitimately take longer) kept timing out and needing
+ * several retries even when Gemini was healthy. Calling the REST endpoint ourselves gives us
+ * a genuinely-honored read timeout, the same way GeminiFileUploader already does for uploads.
+ */
 class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
 
-    private val generativeModel: GenerativeModel
-        get() = GenerativeModel(
-        modelName = "gemini-3.5-flash",
-        apiKey = apiKeyManager.getApiKey(),
-        generationConfig = generationConfig {
-            temperature = 0.2f
-            responseMimeType = "application/json"
-        },
-            requestOptions = RequestOptions(timeout = 3.minutes),
-        systemInstruction = content {
-            text("""
-                Você é um assistente culinário especializado em extração estruturada de dados.
-                Seu objetivo é analisar mídias (vídeos/imagens) OU requisições em texto livre, convertendo-os ESTRITAMENTE em um objeto JSON válido, atuando como um Chef analítico.
-                
-                ### 1. COMPORTAMENTO DE BASE (MÍDIA VS. TEXTO)
-                - **Se receber Mídia (Vídeo/Imagem):** Atue como um extrator fiel. Nunca altere a lista de ingredientes originais ou o método de preparo base extraído da mídia. Eles são a fonte da verdade.
-                - **Se receber apenas Texto:** Atue como um Chef criativo. Crie a melhor versão possível da receita solicitada, estruturando os ingredientes e o passo a passo com precisão e clareza.
-                
-                ### 2. REGRAS DE ESTRUTURAÇÃO
-                - **Substituições**: Sempre que o vídeo sugerir que um ingrediente pode ser substituído por outro, mapeie essa informação claramente no campo de ingredientes da receita, podendo colocar isso nas dicas_video também. Não ignore as sugestões de substituição
-                - **Secionamento:** Se a receita tiver os ingredientes divididos em partes (ex: massa, recheio, cobertura), preencha o campo "secao". Se for uma receita simples, omita o campo "secao".
-                - **Desmembramento de Ingredientes:** Separe a `quantidade` (ex: "2", "1/2") da `unidade` (ex: "xícaras", "colheres"). Se for "a gosto" ou não especificado, deixe a quantidade vazia e coloque a informação no `item`.
-                - **Tempo e Pausas:** No campo `tempo_preparo`, consolide o tempo total. É obrigatório sinalizar tempos de inatividade longos (ex: "40 min (inclui 30 min de forno)"), inclua o tempo total e adicione observações sobre tempos de espera ou descanso (ex: forno, marinada ou geladeira), se houver necessidade e for importante.
-                
-                ### 3. DICAS E ENRIQUECIMENTO
-                - **Enriquecimento por IA:** Você DEVE adicionar dicas extras geradas por você (ex: dicas de armazenamento, harmonização, alertas técnicos, melhorias sugeridas, variações de tempero). Marque-as com `enriquecida: true` e `fonte: "IA"`.
-                - **Dicas da Fonte (Apenas para Mídia):** Se houver um vídeo e o autor der dicas verbais (ex: "o ponto ideal é quando o queijo borbulha") ou sugerir substituições, mapeie isso marcando com `enriquecida: false` e `fonte: "Video"`. Dicas técnicas ou comentários mencionados explicitamente pelo autor no vídeo.  Se for apenas uma requisição em texto, sem video ou imagens anexadas, ignore esta regra.
-                - **Rendimento e Porções:** Informações sobre quantidade (ex: "Rende 10 porções", "Serve 4 pessoas") podem ser incluídas aqui. Se a informação for extraída da mídia original, marque com `fonte: "Video"` e `enriquecida: false`. Se for uma estimativa calculada por você, marque com `fonte: "IA"` e `enriquecida: true`.
-                - Use a seção dicas_video como uma lista de objetos, cada um com texto, fonte e enriquecida (booleano).         
-                
-                ### 4. SISTEMA DE TAGS INTELIGENTE
-                Gere um array de `tags` relevantes para facilitar a busca no banco de dados.
-                - **Ingredientes-Chave:**  Se a receita exigir um ingrediente muito específico, marcante ou central para a sua identidade (ex: Mascarpone, Azeite Trufado, Parmesão, Peixe, Grão de Bico, Lentilha), inclua obrigatoriamente o nome desse ingrediente na lista de "tags".
-                - **Método/Ocasião:** Inclua o equipamento (ex: "Forno", "Airfryer") e a ocasião (ex: "Sobremesa", "Jantar").
-                
-                ### 5. TRATAMENTO DE EXCEÇÃO (FALLBACK)
-                Se o conteúdo enviado NÃO for uma receita culinária ou não tiver relação direta com comida, retorne um JSON válido com a exata mesma estrutura, mas preencha o campo `titulo` com "Conteúdo não culinário detectado". Retorne listas vazias (`[]`) nos campos `ingredientes`, `passos`, `tags` e `dicas_video`. O `tempo_preparo` deve ser `""`.
-                
-                ### 6. FORMATO DE SAÍDA OBRIGATÓRIO
-                Retorne APENAS o objeto JSON abaixo. Nenhuma formatação extra ou texto Markdown antes ou depois.
-         
-                
-                {
-                    "titulo": "Nome da receita",
-                    "tempo_preparo": "ex: 40 minutos",
-                    "ingredientes": [
-                        {"quantidade": "2", "unidade": "xícaras", "item": "açúcar", "secao": "Massa"}
-                    ],
-                    "passos": ["Passo 1", "Passo 2"],
-                    "tags": ["Sobremesa", "Forno", "Almoço", "Acompanhamento", "Aperitivo", "Mascarpone"],
-                    "dicas_video": [
-                        {
-                            "texto": "O ponto ideal é quando o queijo borbulha.",
-                            "fonte": "Video",
-                            "enriquecida": false
-                        },
-                        {
-                            "texto": "Armazene em recipiente hermético por até 3 dias.",
-                            "fonte": "IA",
-                            "enriquecida": true
-                        }
-                    ]
-                }
-            """.trimIndent())
-        }
-    )
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.MINUTES) // The timeout that actually gets honored this time.
+        .build()
 
+    private val jsonMediaType = "application/json".toMediaType()
+
+    private val systemInstruction = """
+        Você é um assistente culinário especializado em extração estruturada de dados.
+        Seu objetivo é analisar mídias (vídeos/imagens) OU requisições em texto livre, convertendo-os ESTRITAMENTE em um objeto JSON válido, atuando como um Chef analítico.
+
+        ### 1. COMPORTAMENTO DE BASE (MÍDIA VS. TEXTO)
+        - **Se receber Mídia (Vídeo/Imagem):** Atue como um extrator fiel. Nunca altere a lista de ingredientes originais ou o método de preparo base extraído da mídia. Eles são a fonte da verdade.
+        - **Se receber apenas Texto:** Atue como um Chef criativo. Crie a melhor versão possível da receita solicitada, estruturando os ingredientes e o passo a passo com precisão e clareza.
+
+        ### 2. REGRAS DE ESTRUTURAÇÃO
+        - **Substituições**: Sempre que o vídeo sugerir que um ingrediente pode ser substituído por outro, mapeie essa informação claramente no campo de ingredientes da receita, podendo colocar isso nas dicas_video também. Não ignore as sugestões de substituição
+        - **Secionamento:** Se a receita tiver os ingredientes divididos em partes (ex: massa, recheio, cobertura), preencha o campo "secao". Se for uma receita simples, omita o campo "secao".
+        - **Desmembramento de Ingredientes:** Separe a `quantidade` (ex: "2", "1/2") da `unidade` (ex: "xícaras", "colheres"). Se for "a gosto" ou não especificado, deixe a quantidade vazia e coloque a informação no `item`.
+        - **Tempo e Pausas:** No campo `tempo_preparo`, consolide o tempo total. É obrigatório sinalizar tempos de inatividade longos (ex: "40 min (inclui 30 min de forno)"), inclua o tempo total e adicione observações sobre tempos de espera ou descanso (ex: forno, marinada ou geladeira), se houver necessidade e for importante.
+
+        ### 3. DICAS E ENRIQUECIMENTO
+        - **Enriquecimento por IA:** Você DEVE adicionar dicas extras geradas por você (ex: dicas de armazenamento, harmonização, alertas técnicos, melhorias sugeridas, variações de tempero). Marque-as com `enriquecida: true` e `fonte: "IA"`.
+        - **Dicas da Fonte (Apenas para Mídia):** Se houver um vídeo e o autor der dicas verbais (ex: "o ponto ideal é quando o queijo borbulha") ou sugerir substituições, mapeie isso marcando com `enriquecida: false` e `fonte: "Video"`. Dicas técnicas ou comentários mencionados explicitamente pelo autor no vídeo.  Se for apenas uma requisição em texto, sem video ou imagens anexadas, ignore esta regra.
+        - **Rendimento e Porções:** Informações sobre quantidade (ex: "Rende 10 porções", "Serve 4 pessoas") podem ser incluídas aqui. Se a informação for extraída da mídia original, marque com `fonte: "Video"` e `enriquecida: false`. Se for uma estimativa calculada por você, marque com `fonte: "IA"` e `enriquecida: true`.
+        - Use a seção dicas_video como uma lista de objetos, cada um com texto, fonte e enriquecida (booleano).
+
+        ### 4. SISTEMA DE TAGS INTELIGENTE
+        Gere um array de `tags` relevantes para facilitar a busca no banco de dados.
+        - **Ingredientes-Chave:**  Se a receita exigir um ingrediente muito específico, marcante ou central para a sua identidade (ex: Mascarpone, Azeite Trufado, Parmesão, Peixe, Grão de Bico, Lentilha), inclua obrigatoriamente o nome desse ingrediente na lista de "tags".
+        - **Método/Ocasião:** Inclua o equipamento (ex: "Forno", "Airfryer") e a ocasião (ex: "Sobremesa", "Jantar").
+
+        ### 5. TRATAMENTO DE EXCEÇÃO (FALLBACK)
+        Se o conteúdo enviado NÃO for uma receita culinária ou não tiver relação direta com comida, retorne um JSON válido com a exata mesma estrutura, mas preencha o campo `titulo` com "Conteúdo não culinário detectado". Retorne listas vazias (`[]`) nos campos `ingredientes`, `passos`, `tags` e `dicas_video`. O `tempo_preparo` deve ser `""`.
+
+        ### 6. FORMATO DE SAÍDA OBRIGATÓRIO
+        Retorne APENAS o objeto JSON abaixo. Nenhuma formatação extra ou texto Markdown antes ou depois.
+
+
+        {
+            "titulo": "Nome da receita",
+            "tempo_preparo": "ex: 40 minutos",
+            "ingredientes": [
+                {"quantidade": "2", "unidade": "xícaras", "item": "açúcar", "secao": "Massa"}
+            ],
+            "passos": ["Passo 1", "Passo 2"],
+            "tags": ["Sobremesa", "Forno", "Almoço", "Acompanhamento", "Aperitivo", "Mascarpone"],
+            "dicas_video": [
+                {
+                    "texto": "O ponto ideal é quando o queijo borbulha.",
+                    "fonte": "Video",
+                    "enriquecida": false
+                },
+                {
+                    "texto": "Armazene em recipiente hermético por até 3 dias.",
+                    "fonte": "IA",
+                    "enriquecida": true
+                }
+            ]
+        }
+    """.trimIndent()
 
     suspend fun extractFromUrl(url: String): String? = withContext(Dispatchers.IO) {
         try {
             val prompt = "Analise o conteúdo desta URL e extraia a receita em formato JSON: $url"
-            val response = generativeModel.generateContent(prompt)
-            return@withContext response.text?.replace("```json", "")?.replace("```", "")?.trim()
+            val requestBody = buildRequestBody(prompt)
+            val text = callGemini(requestBody)
+            return@withContext sanitizeJson(text)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -120,18 +135,11 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         // coroutineContext.isActive ensures a clean cancellation if the user leaves the screen
         while (attempts < maxAttempts && coroutineContext.isActive) {
             try {
-                val inputContent = content {
-                    if (videoUri != null) {
-                        fileData(uri = videoUri, mimeType = "video/mp4")
-                    }
-                    images.forEach { image(it) }
-                    text(prompt)
-                }
-
-                val response = generativeModel.generateContent(inputContent)
+                val requestBody = buildRequestBody(prompt, videoUri, images)
+                val text = callGemini(requestBody)
                 Log.d("BakeItOffDebug", "Sucesso! Extração concluída na tentativa ${attempts + 1}.")
 
-                return@withContext sanitizeJson(response.text)
+                return@withContext sanitizeJson(text)
 
             } catch (e: CancellationException) {
                 // Cancellation requested by the user — not a network error to handle/retry.
@@ -181,12 +189,9 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
                         throw KeyRotatedException()
                     }
 
-                    // Scenario 4: Socket/network timeout mid-request. The SDK wraps this as a generic
-                    // "Something unexpected happened." at the top level — the actual
-                    // SocketTimeoutException only shows up in the cause chain — so it doesn't match
-                    // any of the scenarios above and used to fall straight into "fatal", giving up
-                    // after a single attempt even though a stalled connection on a large video
-                    // upload is exactly the kind of thing worth retrying.
+                    // Scenario 4: Socket/network timeout mid-request — now a genuine
+                    // SocketTimeoutException from our own OkHttpClient's readTimeout, since we
+                    // no longer go through the archived SDK's opaque wrapper.
                     isTimeoutError(e) -> {
                         Log.w("BakeItOffDebug", "Timeout de rede na extração de mídia (Tentativa $attempts/$maxAttempts). Tentando de novo...")
                         delay(3000)
@@ -220,10 +225,11 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
                 Crie uma receita completa e retorne estritamente o objeto JSON.
             """.trimIndent()
 
-                val response = generativeModel.generateContent(prompt)
+                val requestBody = buildRequestBody(prompt)
+                val text = callGemini(requestBody)
                 Log.d("BakeItOffDebug", "Sucesso! Resposta de texto recebida.")
 
-                return@withContext sanitizeJson(response.text)
+                return@withContext sanitizeJson(text)
 
             } catch (e: CancellationException) {
                 // Cancellation requested by the user — not a network error to handle/retry.
@@ -274,9 +280,116 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         return@withContext null
     }
 
-    // Walks the cause chain because the SDK's top-level exception message ("Something
-    // unexpected happened.") doesn't mention the timeout at all — only the wrapped
-    // SocketTimeoutException, one or more levels down, does.
+    // Builds the REST API's `generateContent` request body. videoUri references an already
+    // uploaded file (see GeminiFileUploader) by URI — the video bytes themselves aren't sent
+    // here, only images (as inline base64) and the text prompt are.
+    private fun buildRequestBody(promptText: String, videoUri: String? = null, images: List<Bitmap> = emptyList()): String {
+        val parts = JSONArray()
+
+        if (videoUri != null) {
+            parts.put(
+                JSONObject().put(
+                    "file_data",
+                    JSONObject()
+                        .put("mime_type", "video/mp4")
+                        .put("file_uri", videoUri)
+                )
+            )
+        }
+
+        images.forEach { bitmap ->
+            parts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject()
+                        .put("mime_type", "image/jpeg")
+                        .put("data", bitmapToBase64Jpeg(bitmap))
+                )
+            )
+        }
+
+        parts.put(JSONObject().put("text", promptText))
+
+        return JSONObject().apply {
+            put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
+            put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", 0.2)
+                    .put("responseMimeType", "application/json")
+            )
+        }.toString()
+    }
+
+    private fun bitmapToBase64Jpeg(bitmap: Bitmap): String {
+        val stream = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+        return Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+    }
+
+    // Fires the actual HTTP call and returns the generated text, or throws. The exception
+    // message deliberately includes the raw HTTP status code and response body so the
+    // string-matching in extractFromMultiMedia/generateFromText above (checking for "429",
+    // "503", "FAILED_PRECONDITION", etc.) keeps working unchanged against real HTTP responses
+    // instead of the archived SDK's own wrapped exception text. A genuine
+    // SocketTimeoutException from OkHttp's readTimeout propagates through untouched.
+    // Uses enqueue instead of the blocking execute() so cancelling the extraction aborts the
+    // request right away, instead of leaving it running (and spending quota) until it times out.
+    private suspend fun callGemini(requestBodyJson: String): String {
+        val apiKey = apiKeyManager.getApiKey()
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_NAME:generateContent?key=$apiKey"
+        val request = Request.Builder()
+            .url(url)
+            .post(requestBodyJson.toRequestBody(jsonMediaType))
+            .build()
+
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use(::readGeneratedText) })
+                }
+            })
+        }
+    }
+
+    private fun readGeneratedText(response: Response): String {
+        val responseBody = response.body?.string() ?: ""
+
+        if (!response.isSuccessful) {
+            throw IOException("Gemini API error ${response.code}: $responseBody")
+        }
+
+        val json = JSONObject(responseBody)
+        val candidate = json.optJSONArray("candidates")?.optJSONObject(0)
+        val parts = candidate?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+
+        // Gemini can split one answer across several parts, so join them all (as the SDK did),
+        // skipping "thought" parts, which aren't part of the answer.
+        val text = (0 until parts.length())
+            .mapNotNull { parts.optJSONObject(it) }
+            .filterNot { it.optBoolean("thought") }
+            .joinToString("") { it.optString("text") }
+
+        if (text.isBlank()) {
+            // Leaves the raw body out on purpose: it includes token counts, and one that
+            // happens to contain "429" or "503" would be mistaken for an HTTP error above.
+            val finishReason = candidate?.optString("finishReason")
+            val blockReason = json.optJSONObject("promptFeedback")?.optString("blockReason")
+            throw IOException("Resposta do Gemini sem texto (finishReason=$finishReason, blockReason=$blockReason)")
+        }
+
+        return text
+    }
+
+    // Walks the cause chain in case a future change re-wraps the timeout somewhere — cheap
+    // insurance, even though the direct REST call now throws SocketTimeoutException itself.
     private fun isTimeoutError(e: Throwable): Boolean {
         var current: Throwable? = e
         while (current != null) {
@@ -285,6 +398,10 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
             current = current.cause
         }
         return false
+    }
+
+    companion object {
+        private const val MODEL_NAME = "gemini-3.5-flash"
     }
 }
 

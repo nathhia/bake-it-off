@@ -67,6 +67,8 @@
     <string name="editar_receita_titulo">Editar Receita</string>
     <string name="salvar">Salvar</string>
     <string name="titulo_da_receita">Título da Receita</string>
+    <string name="link_da_receita_label">Link da receita</string>
+    <string name="link_invalido">Não consegui abrir esse link. Confira se ele está completo.</string>
     <string name="adicionar_ingrediente">Adicionar Ingrediente</string>
     <string name="adicionar_ingrediente_em">Adicionar em %1$s</string>
     <string name="criar_nova_secao">Criar Nova Seção (ex: Cobertura)</string>

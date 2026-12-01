@@ -26,23 +26,11 @@ object RecipeExtractionState {
     private val _uiState = MutableStateFlow<RecipeUiState>(RecipeUiState.Initial)
     val uiState: StateFlow<RecipeUiState> = _uiState.asStateFlow()
 
-    // The optional link the user typed alongside attached media, needed later to save the
-    // recipe with its source link. Kept here instead of as RecipeViewModel instance state so
-    // it survives the same process-death-and-restart that RecipeExtractionService is built to
-    // survive — a ViewModel field would just come back null in that case.
-    var originLink: String? = null
-        private set
-
     fun update(state: RecipeUiState) {
         _uiState.value = state
     }
 
-    fun setOriginLink(link: String?) {
-        originLink = link
-    }
-
     fun resetToInitial() {
         _uiState.value = RecipeUiState.Initial
-        originLink = null
     }
 }
