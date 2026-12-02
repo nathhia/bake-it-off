@@ -223,6 +223,15 @@ class RecipeViewModel(
     val uiEvent = _uiEvent.asSharedFlow()
 
     init {
+        // A recipe saved automatically at the end of an extraction (see RecipeExtractionService)
+        // goes straight into the notebook list, the same way a manual save does.
+        viewModelScope.launch {
+            RecipeExtractionState.uiState.collect { state ->
+                val savedId = (state as? RecipeUiState.Success)?.recipe?.id
+                if (savedId != null) upsertSavedRecipe(state.recipe)
+            }
+        }
+
         // Listens for key changes from the ApiKeyManager
         viewModelScope.launch {
             apiKeyManager.onKeyChanged.collect { newName ->
@@ -253,10 +262,13 @@ class RecipeViewModel(
                 // Notion: Notion's query API can take a few seconds to "see" a page that was
                 // just created (eventual consistency), which made the new recipe disappear from
                 // the list right after saving even though it was really already there.
-                _savedRecipes.value = if (recipe.id.isNullOrBlank()) {
-                    listOf(savedRecipe) + _savedRecipes.value
-                } else {
-                    _savedRecipes.value.map { if (it.id == pageId) savedRecipe else it }
+                upsertSavedRecipe(savedRecipe)
+
+                // If this was the recipe on the extraction result screen, keep its new id there,
+                // so saving again updates the same page instead of creating a duplicate.
+                val current = uiState.value
+                if (current is RecipeUiState.Success && current.recipe.id == recipe.id) {
+                    RecipeExtractionState.update(RecipeUiState.Success(savedRecipe))
                 }
             } else {
                 _uiEvent.emit("Erro ao salvar. Verifique o Logcat!")
@@ -270,6 +282,23 @@ class RecipeViewModel(
         } finally {
             _isSavingToNotion.value = false
         }
+    }
+
+    private fun upsertSavedRecipe(recipe: Recipe) {
+        val list = _savedRecipes.value
+        _savedRecipes.value = if (list.any { it.id == recipe.id }) {
+            list.map { if (it.id == recipe.id) recipe else it }
+        } else {
+            listOf(recipe) + list
+        }
+    }
+
+    // "Descartar" on the extraction result screen: the recipe was already saved automatically,
+    // so this sends it to Notion's trash before going back to the form.
+    suspend fun discardExtractedRecipe(recipe: Recipe): Boolean {
+        val removed = recipe.id == null || deleteRecipe(recipe)
+        if (removed) resetToInitial()
+        return removed
     }
 
     fun toggleFavorite(recipe: Recipe) {

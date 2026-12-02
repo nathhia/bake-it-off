@@ -15,6 +15,14 @@ data class Recipe(
     @SerializedName("tags") val tags: List<String> // Also carries the recipe's tags!
 )
 
+// Title the AI is told to return when the content isn't food (see the system instruction in
+// RecipeExtractor, section 5).
+const val NON_CULINARY_TITLE = "Conteúdo não culinário detectado"
+
+/** Whether the AI actually found a recipe — only those get saved to Notion automatically. */
+fun Recipe.isCulinary(): Boolean =
+    title.trim() != NON_CULINARY_TITLE && (ingredients.isNotEmpty() || steps.isNotEmpty())
+
 data class Ingredient(
     @SerializedName("quantidade") val quantity: String,
     @SerializedName("unidade") val unit: String,

@@ -34,4 +34,23 @@ class RecipeModelsTest {
         val ingredient = Ingredient(quantity = "a gosto", unit = "", item = "azeite")
         assertEquals("a gosto de azeite", ingredient.displayText())
     }
+
+    private fun recipe(title: String, ingredients: List<Ingredient>, steps: List<String>) =
+        Recipe(id = null, title = title, prepTime = "", ingredients = ingredients, steps = steps, tags = emptyList())
+
+    @Test
+    fun `isCulinary is true for a real recipe`() {
+        val r = recipe("Bolo de caneca", listOf(Ingredient("1", "", "ovo")), listOf("Misture"))
+        assertEquals(true, r.isCulinary())
+    }
+
+    @Test
+    fun `isCulinary is false when the AI flags non-food content`() {
+        assertEquals(false, recipe(NON_CULINARY_TITLE, emptyList(), emptyList()).isCulinary())
+    }
+
+    @Test
+    fun `isCulinary is false when nothing was extracted`() {
+        assertEquals(false, recipe("Vídeo de dança", emptyList(), emptyList()).isCulinary())
+    }
 }

@@ -22,6 +22,12 @@
     <string name="erro_titulo">Ops! Algo deu errado:</string>
     <string name="passo_a_passo">Passo a Passo</string>
     <string name="salvar_no_notion">Salvar no Notion</string>
+    <string name="atualizar_tags">Atualizar tags</string>
+    <string name="salva_no_caderno">✓ Salva no seu caderno</string>
+    <string name="descartar">Descartar</string>
+    <string name="descartar_receita_titulo">Descartar receita?</string>
+    <string name="descartar_receita_mensagem">\'%1$s\' já foi salva e vai para a lixeira do seu Notion.</string>
+    <string name="salvando_no_caderno">Salvando no seu caderno…</string>
     <string name="link_tiktok_reels">Link do TikTok / Reels (Opcional)</string>
     <string name="link_precisa_de_midia">Anexe o vídeo ou os prints da receita. A IA não consegue abrir o link.</string>
     <string name="erro_sem_midia">Não encontrei nenhum vídeo ou imagem pra extrair a receita.</string>
@@ -90,6 +96,7 @@
     <string name="canal_progresso_extracao">Extração de receitas</string>
     <string name="canal_resultado_extracao">Receitas prontas</string>
     <string name="notificacao_processando_titulo">Preparando sua receita…</string>
+    <string name="notificacao_salva_titulo">Receita salva no caderno! 🎉</string>
     <string name="notificacao_sucesso_titulo">Receita extraída! 🎉</string>
     <string name="notificacao_erro_titulo">Não deu certo dessa vez 😕</string>
 </resources>

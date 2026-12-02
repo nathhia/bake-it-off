@@ -38,7 +38,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
@@ -186,8 +188,48 @@ fun ExtractedRecipePreview(recipe: Recipe, viewModel: RecipeViewModel) {
     val isSaving by viewModel.isSavingToNotion
     val coroutineScope = rememberCoroutineScope()
 
-    var editableTags = remember { mutableStateListOf<String>().apply { addAll(recipe.tags) } }
+    val editableTags = remember { mutableStateListOf<String>().apply { addAll(recipe.tags) } }
     var newTag by remember { mutableStateOf("") }
+
+    // The extraction already saved it to Notion (see RecipeExtractionService.autoSave), so the
+    // button only updates that page. Without an id, saving failed or the AI found no recipe, and
+    // the button creates the page instead.
+    val isSaved = recipe.id != null
+    val tagsChanged = editableTags.toList() != recipe.tags
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var isDiscarding by remember { mutableStateOf(false) }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isDiscarding) showDiscardDialog = false },
+            title = { Text(stringResource(R.string.descartar_receita_titulo)) },
+            text = { Text(stringResource(R.string.descartar_receita_mensagem, recipe.title)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDiscarding,
+                    onClick = {
+                        coroutineScope.launch {
+                            isDiscarding = true
+                            viewModel.discardExtractedRecipe(recipe)
+                            isDiscarding = false
+                            showDiscardDialog = false
+                        }
+                    }
+                ) {
+                    if (isDiscarding) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.descartar), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isDiscarding, onClick = { showDiscardDialog = false }) {
+                    Text(stringResource(R.string.cancelar))
+                }
+            }
+        )
+    }
 
     BackHandler {
         viewModel.resetToInitial() // Back to the initial state (InitialScreen)
@@ -322,14 +364,25 @@ fun ExtractedRecipePreview(recipe: Recipe, viewModel: RecipeViewModel) {
             RecipeTipsSection(tips = recipe.videoTips)
         }
 
-        // 5. Save to Notion button
+        // 5. Save / update button
         item {
+            if (isSaved) {
+                Text(
+                    text = stringResource(R.string.salva_no_caderno),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
             Button(
                 onClick = {
                     // Deliberately cast to nullable: the AI never includes "Status" in the
                     // extracted JSON, and Gson ignores Kotlin's default value, leaving status null here.
                     val currentStatus = (recipe.status as String?) ?: "Não feito"
-                    val updatedRecipe = recipe.copy(tags = editableTags, status = currentStatus)
+                    // toList(): a copy, not the live editable list, so tagsChanged compares
+                    // against what was actually saved.
+                    val updatedRecipe = recipe.copy(tags = editableTags.toList(), status = currentStatus)
                     coroutineScope.launch {
                         viewModel.saveRecipeToNotion(updatedRecipe)
                     }
@@ -338,7 +391,7 @@ fun ExtractedRecipePreview(recipe: Recipe, viewModel: RecipeViewModel) {
                     .fillMaxWidth()
                     .padding(vertical = 16.dp)
                     .height(56.dp),
-                enabled = !isSaving // Disables the button while saving
+                enabled = !isSaving && (!isSaved || tagsChanged)
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
@@ -347,11 +400,20 @@ fun ExtractedRecipePreview(recipe: Recipe, viewModel: RecipeViewModel) {
                     )
                 } else {
                     Text(
-                        text = stringResource(R.string.salvar_no_notion),
+                        text = stringResource(if (isSaved) R.string.atualizar_tags else R.string.salvar_no_notion),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+            OutlinedButton(
+                onClick = {
+                    if (isSaved) showDiscardDialog = true else viewModel.resetToInitial()
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                enabled = !isSaving
+            ) {
+                Text(stringResource(R.string.descartar), color = MaterialTheme.colorScheme.error)
             }
         }
     }

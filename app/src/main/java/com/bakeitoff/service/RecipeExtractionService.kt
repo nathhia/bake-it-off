@@ -13,6 +13,7 @@ import com.bakeitoff.data.gemini.ExtractionPhase
 import com.bakeitoff.data.gemini.MediaPreparationException
 import com.bakeitoff.data.gemini.PreparedMedia
 import com.bakeitoff.data.model.Recipe
+import com.bakeitoff.data.model.isCulinary
 import com.bakeitoff.notifications.NotificationHelper
 import com.bakeitoff.util.extractFirstUrl
 import com.bakeitoff.viewmodel.RecipeExtractionState
@@ -143,7 +144,7 @@ class RecipeExtractionService : Service() {
                 is ExtractionOutcome.Success -> toUiState(RecipeJsonParser.parse(outcome.json)).withLink(originLink)
                 is ExtractionOutcome.Failure -> RecipeUiState.Error(outcome.message)
             }
-            publishResult(finalState)
+            publishResult(autoSave(app, finalState))
 
         } catch (e: CancellationException) {
             throw e
@@ -179,7 +180,7 @@ class RecipeExtractionService : Service() {
 
         try {
             val returnedJson = app.extractionRepository.generateFromText(description)
-            publishResult(toUiState(RecipeJsonParser.parse(returnedJson)))
+            publishResult(autoSave(app, toUiState(RecipeJsonParser.parse(returnedJson))))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -190,7 +191,7 @@ class RecipeExtractionService : Service() {
     private fun publishResult(state: RecipeUiState) {
         RecipeExtractionState.update(state)
         when (state) {
-            is RecipeUiState.Success -> NotificationHelper.notifySuccess(this, state.recipe.title)
+            is RecipeUiState.Success -> NotificationHelper.notifySuccess(this, state.recipe.title, state.recipe.id != null)
             is RecipeUiState.Error -> NotificationHelper.notifyError(this, state.message)
             else -> {}
         }
@@ -199,6 +200,17 @@ class RecipeExtractionService : Service() {
     private fun toUiState(result: RecipeParseResult): RecipeUiState = when (result) {
         is RecipeParseResult.Success -> RecipeUiState.Success(result.recipe)
         is RecipeParseResult.Failure -> RecipeUiState.Error(result.message)
+    }
+
+    // Saves the extracted recipe to Notion right away, so it lands in the notebook even if she
+    // never opens the result screen, and so the result screen only ever updates that one page
+    // (saving twice used to create a duplicate). Skips content the AI flagged as not a recipe.
+    // If saving fails, the recipe comes back without an id and the screen offers a manual save.
+    private suspend fun autoSave(app: BakeItOffApplication, state: RecipeUiState): RecipeUiState {
+        if (state !is RecipeUiState.Success || !state.recipe.isCulinary()) return state
+        updateProgressNotification(getString(R.string.salvando_no_caderno))
+        val pageId = app.notionRepository.saveRecipe(state.recipe) ?: return state
+        return state.copy(recipe = state.recipe.copy(id = pageId))
     }
 
     // The recipe itself carries its source link from here on, so the edit screen can show and
@@ -235,6 +247,10 @@ class RecipeExtractionService : Service() {
             RecipeUiState.Extracting -> getString(R.string.ia_extraindo_receita)
             else -> return
         }
+        updateProgressNotification(text)
+    }
+
+    private fun updateProgressNotification(text: String) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(NotificationHelper.PROGRESS_NOTIFICATION_ID, NotificationHelper.buildProgressNotification(this, text))
     }

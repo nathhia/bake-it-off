@@ -59,9 +59,10 @@ object NotificationHelper {
             .build()
     }
 
-    fun notifySuccess(context: Context, recipeTitle: String) {
+    fun notifySuccess(context: Context, recipeTitle: String, savedToNotion: Boolean) {
+        val title = if (savedToNotion) R.string.notificacao_salva_titulo else R.string.notificacao_sucesso_titulo
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_RESULT)
-            .setContentTitle(context.getString(R.string.notificacao_sucesso_titulo))
+            .setContentTitle(context.getString(title))
             .setContentText(recipeTitle)
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
