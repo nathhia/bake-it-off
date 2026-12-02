@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -125,159 +126,85 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         images: List<Bitmap> = emptyList(),
         prompt: String = "Analise o conteúdo e extraia a receita em JSON."
     ): String? = withContext(Dispatchers.IO) {
+        val requestBody = buildRequestBody(prompt, videoUri, images)
+        // 15 attempts keeps the ~1 minute window for a video that's still processing.
+        callWithRetries(label = "mídia", maxAttempts = 15, hasVideo = videoUri != null, requestBody = requestBody)
+    }
 
+    suspend fun generateFromText(userDescription: String): String? = withContext(Dispatchers.IO) {
+        val prompt = """
+            O usuário descreveu: "$userDescription".
+            Crie uma receita completa e retorne estritamente o objeto JSON.
+        """.trimIndent()
+        callWithRetries(label = "texto", maxAttempts = 8, hasVideo = false, requestBody = buildRequestBody(prompt))
+    }
+
+    // Calls Gemini until it answers, retrying only what can recover (see GeminiErrorClassifier).
+    // Returns null when it gives up. With a video, quota and permission errors throw
+    // KeyRotatedException so RecipeExtractionRepository uploads the file again with the new key.
+    private suspend fun callWithRetries(label: String, maxAttempts: Int, hasVideo: Boolean, requestBody: String): String? {
         var attempts = 0
-        val maxAttempts = 15 // Keeps the ~1.5 minute polling window for video processing
-
         var quotaAttempts = 0
-        val maxQuotaAttempts = 4 // Reduced, since the key rotation mitigates the wait
+        var serverAttempts = 0
+        var networkAttempts = 0
 
-        // coroutineContext.isActive ensures a clean cancellation if the user leaves the screen
-        while (attempts < maxAttempts && coroutineContext.isActive) {
+        while (attempts < maxAttempts && currentCoroutineContext().isActive) {
             try {
-                val requestBody = buildRequestBody(prompt, videoUri, images)
                 val text = callGemini(requestBody)
-                Log.d("BakeItOffDebug", "Sucesso! Extração concluída na tentativa ${attempts + 1}.")
-
-                return@withContext sanitizeJson(text)
-
+                Log.d("BakeItOffDebug", "Sucesso! Extração ($label) concluída na tentativa ${attempts + 1}.")
+                return sanitizeJson(text)
             } catch (e: CancellationException) {
                 // Cancellation requested by the user — not a network error to handle/retry.
                 throw e
             } catch (e: Exception) {
-                val errorMessage = e.message ?: ""
-                attempts++ // Universal increment per request attempt
-
-                when {
-                    // Scenario 1: Video still processing on Google's server
-                    errorMessage.contains("FAILED_PRECONDITION", ignoreCase = true) ||
-                            errorMessage.contains("processing", ignoreCase = true) -> {
+                attempts++
+                when (GeminiErrorClassifier.classify(e)) {
+                    GeminiFailure.FILE_NOT_READY -> {
+                        if (!hasVideo) return giveUp(label, e)
                         Log.d("BakeItOffDebug", "Vídeo processando (Tentativa $attempts/$maxAttempts). Aguardando 5s...")
                         delay(5000)
                     }
 
-                    // Scenario 2: Quota / rate limit error (429)
-                    errorMessage.contains("Quota", ignoreCase = true) || errorMessage.contains("429") -> {
+                    GeminiFailure.QUOTA -> {
                         quotaAttempts++
-                        if (quotaAttempts > maxQuotaAttempts) {
-                            Log.e("BakeItOffDebug", "Limite de erros de cota excedido na mídia. Abortando.")
-                            return@withContext null
-                        }
-
-                        val waitTime = (quotaAttempts * 2000L)
-                        Log.w("BakeItOffDebug", "Cota atingida! Rotacionando chave de API instantaneamente...")
-                        apiKeyManager.toggleKey() // Swaps the key without freezing the app for 15s
-                        delay(waitTime)
-
-                        if (videoUri != null) {
-                            throw KeyRotatedException()
-                        }
+                        if (quotaAttempts > MAX_QUOTA_ATTEMPTS) return giveUp(label, e)
+                        Log.w("BakeItOffDebug", "Cota atingida ($label)! Rotacionando chave de API...")
+                        apiKeyManager.toggleKey()
+                        delay(quotaAttempts * 2000L)
+                        if (hasVideo) throw KeyRotatedException()
                     }
 
-                    // Scenario 3: Google's server is unstable (503)
-                    errorMessage.contains("503") || errorMessage.contains("high demand", ignoreCase = true) -> {
-                        quotaAttempts++
-                        if (quotaAttempts > maxQuotaAttempts) return@withContext null
-
-                        val waitTime = (quotaAttempts * quotaAttempts) * 5000L
-                        Log.w("BakeItOffDebug", "Servidor sobrecarregado (503) na mídia. Aplicando Backoff de ${waitTime/1000}s...")
+                    GeminiFailure.SERVER_BUSY -> {
+                        serverAttempts++
+                        if (serverAttempts > MAX_SERVER_ATTEMPTS) return giveUp(label, e)
+                        val waitTime = GeminiErrorClassifier.serverBackoffMillis(serverAttempts)
+                        Log.w("BakeItOffDebug", "Servidor sobrecarregado (${e.message?.take(40)}) em $label. Aguardando ${waitTime / 1000}s...")
                         delay(waitTime)
                     }
 
-                    errorMessage.contains("403") || errorMessage.contains("PERMISSION_DENIED") || errorMessage.contains("MissingFieldException") -> {
-                        Log.e("BakeItOffDebug", "Erro 403: Chave dessincronizada do arquivo. Solicitando re-upload...")
+                    GeminiFailure.FILE_ACCESS_DENIED -> {
+                        if (!hasVideo) return giveUp(label, e)
+                        Log.e("BakeItOffDebug", "Erro 403: chave dessincronizada do arquivo. Solicitando re-upload...")
                         throw KeyRotatedException()
                     }
 
-                    // Scenario 4: Socket/network timeout mid-request — now a genuine
-                    // SocketTimeoutException from our own OkHttpClient's readTimeout, since we
-                    // no longer go through the archived SDK's opaque wrapper.
-                    isTimeoutError(e) -> {
-                        Log.w("BakeItOffDebug", "Timeout de rede na extração de mídia (Tentativa $attempts/$maxAttempts). Tentando de novo...")
+                    GeminiFailure.NETWORK -> {
+                        networkAttempts++
+                        if (networkAttempts > MAX_NETWORK_ATTEMPTS) return giveUp(label, e)
+                        Log.w("BakeItOffDebug", "Falha de rede em $label (${e.javaClass.simpleName}). Tentando de novo em 3s...")
                         delay(3000)
                     }
 
-                    // Scenario 5: Any other fatal error (no internet, invalid token, etc.)
-                    else -> {
-                        Log.e("BakeItOffDebug", "Erro fatal não recuperável na extração de mídia: $errorMessage", e)
-                        return@withContext null
-                    }
+                    GeminiFailure.FATAL -> return giveUp(label, e)
                 }
             }
         }
-        return@withContext null
+        return null
     }
 
-    suspend fun generateFromText(userDescription: String): String? = withContext(Dispatchers.IO) {
-
-        var attempts = 0
-        val maxAttempts = 4 // Reduced: no file polling, failures here are only infra or quota
-
-        var quotaAttempts = 0
-        val maxQuotaAttempts = 3
-
-        while (attempts < maxAttempts && coroutineContext.isActive) {
-            try {
-                Log.d("BakeItOffDebug", "Geração por texto: Tentativa ${attempts + 1} de $maxAttempts...")
-
-                val prompt = """
-                O usuário descreveu: "$userDescription".
-                Crie uma receita completa e retorne estritamente o objeto JSON.
-            """.trimIndent()
-
-                val requestBody = buildRequestBody(prompt)
-                val text = callGemini(requestBody)
-                Log.d("BakeItOffDebug", "Sucesso! Resposta de texto recebida.")
-
-                return@withContext sanitizeJson(text)
-
-            } catch (e: CancellationException) {
-                // Cancellation requested by the user — not a network error to handle/retry.
-                throw e
-            } catch (e: Exception) {
-                val errorMessage = e.message ?: ""
-                attempts++
-
-                when {
-                    // Scenario 1: Quota error (429)
-                    errorMessage.contains("Quota", ignoreCase = true) || errorMessage.contains("429") -> {
-                        quotaAttempts++
-                        if (quotaAttempts > maxQuotaAttempts) {
-                            Log.e("BakeItOffDebug", "Limite de erros de cota excedido no texto. Abortando.")
-                            return@withContext null
-                        }
-                        val waitTime = (quotaAttempts * 2000L)
-                        Log.w("BakeItOffDebug", "Cota atingida no texto! Alternando API Key...")
-                        apiKeyManager.toggleKey()
-                        delay(waitTime)
-                    }
-
-                    // Scenario 2: Unstable server (503)
-                    errorMessage.contains("503") || errorMessage.contains("high demand", ignoreCase = true) -> {
-                        quotaAttempts++
-                        if (quotaAttempts > maxQuotaAttempts) return@withContext null
-
-                        val waitTime = (quotaAttempts * quotaAttempts) * 5000L
-                        Log.w("BakeItOffDebug", "Servidor sobrecarregado (503) no texto. Aplicando Backoff de ${waitTime/1000}s...")
-                        delay(waitTime)
-                    }
-
-                    // Scenario 3: Socket/network timeout mid-request — see the matching comment
-                    // in extractFromMultiMedia for why this needs its own check.
-                    isTimeoutError(e) -> {
-                        Log.w("BakeItOffDebug", "Timeout de rede na geração de texto (Tentativa $attempts/$maxAttempts). Tentando de novo...")
-                        delay(3000)
-                    }
-
-                    // Scenario 4: Fatal error
-                    else -> {
-                        Log.e("BakeItOffDebug", "Erro fatal na geração de texto: $errorMessage", e)
-                        return@withContext null
-                    }
-                }
-            }
-        }
-        return@withContext null
+    private fun giveUp(label: String, e: Exception): String? {
+        Log.e("BakeItOffDebug", "Desistindo da extração ($label): ${e.message}", e)
+        return null
     }
 
     // Builds the REST API's `generateContent` request body. videoUri references an already
@@ -328,12 +255,9 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         return Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
     }
 
-    // Fires the actual HTTP call and returns the generated text, or throws. The exception
-    // message deliberately includes the raw HTTP status code and response body so the
-    // string-matching in extractFromMultiMedia/generateFromText above (checking for "429",
-    // "503", "FAILED_PRECONDITION", etc.) keeps working unchanged against real HTTP responses
-    // instead of the archived SDK's own wrapped exception text. A genuine
-    // SocketTimeoutException from OkHttp's readTimeout propagates through untouched.
+    // Fires the actual HTTP call and returns the generated text, or throws: GeminiApiException
+    // for an HTTP error, GeminiEmptyResponseException for an answer without text, and OkHttp's
+    // own IOException (e.g. SocketTimeoutException from readTimeout) for network failures.
     // Uses enqueue instead of the blocking execute() so cancelling the extraction aborts the
     // request right away, instead of leaving it running (and spending quota) until it times out.
     private suspend fun callGemini(requestBodyJson: String): String {
@@ -363,7 +287,12 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         val responseBody = response.body?.string() ?: ""
 
         if (!response.isSuccessful) {
-            throw IOException("Gemini API error ${response.code}: $responseBody")
+            val error = runCatching { JSONObject(responseBody).optJSONObject("error") }.getOrNull()
+            throw GeminiApiException(
+                httpCode = response.code,
+                status = error?.optString("status")?.takeIf { it.isNotEmpty() },
+                detail = (error?.optString("message")?.takeIf { it.isNotEmpty() } ?: responseBody).take(300)
+            )
         }
 
         val json = JSONObject(responseBody)
@@ -378,30 +307,20 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
             .joinToString("") { it.optString("text") }
 
         if (text.isBlank()) {
-            // Leaves the raw body out on purpose: it includes token counts, and one that
-            // happens to contain "429" or "503" would be mistaken for an HTTP error above.
+            // Leaves the raw body out on purpose: it's long and mostly token counts.
             val finishReason = candidate?.optString("finishReason")
             val blockReason = json.optJSONObject("promptFeedback")?.optString("blockReason")
-            throw IOException("Resposta do Gemini sem texto (finishReason=$finishReason, blockReason=$blockReason)")
+            throw GeminiEmptyResponseException("Resposta do Gemini sem texto (finishReason=$finishReason, blockReason=$blockReason)")
         }
 
         return text
     }
 
-    // Walks the cause chain in case a future change re-wraps the timeout somewhere — cheap
-    // insurance, even though the direct REST call now throws SocketTimeoutException itself.
-    private fun isTimeoutError(e: Throwable): Boolean {
-        var current: Throwable? = e
-        while (current != null) {
-            if (current is java.net.SocketTimeoutException) return true
-            if (current.message?.contains("timeout", ignoreCase = true) == true) return true
-            current = current.cause
-        }
-        return false
-    }
-
     companion object {
         private const val MODEL_NAME = "gemini-3.5-flash"
+        private const val MAX_QUOTA_ATTEMPTS = 4
+        private const val MAX_SERVER_ATTEMPTS = 6
+        private const val MAX_NETWORK_ATTEMPTS = 3
     }
 }
 
