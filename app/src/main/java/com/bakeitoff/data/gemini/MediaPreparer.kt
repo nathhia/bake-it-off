@@ -5,14 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.abedelazizshe.lightcompressorlibrary.CompressionListener
 import com.abedelazizshe.lightcompressorlibrary.VideoCompressor
 import com.abedelazizshe.lightcompressorlibrary.VideoQuality
+import com.abedelazizshe.lightcompressorlibrary.config.AppSpecificStorageConfiguration
 import com.abedelazizshe.lightcompressorlibrary.config.Configuration
-import com.abedelazizshe.lightcompressorlibrary.config.SaveLocation
-import com.abedelazizshe.lightcompressorlibrary.config.SharedStorageConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +36,10 @@ class MediaPreparer {
     val compressionProgress: StateFlow<Float> = _compressionProgress.asStateFlow()
 
     suspend fun prepare(context: Context, uris: List<Uri>): PreparedMedia {
+        // Only one extraction runs at a time (see RecipeExtractionService), so anything still
+        // here is left over from one that was cancelled or killed mid-way.
+        deleteLeftoverVideos(context)
+
         var compressedVideoUri: Uri? = null
         val bitmaps = mutableListOf<Bitmap>()
 
@@ -67,6 +71,28 @@ class MediaPreparer {
         }
     }
 
+    // Compressed videos used to go to the shared Movies/BakeItOff_Temp folder, where they showed
+    // up in the gallery and piled up whenever an extraction didn't finish. They now live in the
+    // app's private storage; this clears both places.
+    private fun deleteLeftoverVideos(context: Context) {
+        listOfNotNull(context.filesDir, File(context.filesDir, TEMP_FOLDER), context.getExternalFilesDir(null)?.let { File(it, TEMP_FOLDER) })
+            .forEach { dir ->
+                dir.listFiles { file -> file.isFile && file.name.startsWith(VIDEO_PREFIX) }?.forEach { it.delete() }
+            }
+
+        try {
+            val deleted = context.contentResolver.delete(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("${Environment.DIRECTORY_MOVIES}/$LEGACY_SHARED_FOLDER%", "$VIDEO_PREFIX%")
+            )
+            if (deleted > 0) Log.d("BakeItOffDebug", "Removidos $deleted vídeos temporários antigos da galeria.")
+        } catch (e: Exception) {
+            // Files the app doesn't own (e.g. from before a reinstall) can't be deleted here.
+            Log.w("BakeItOffDebug", "Não consegui limpar a pasta antiga $LEGACY_SHARED_FOLDER: ${e.message}")
+        }
+    }
+
     private fun decodeAndResizeImage(context: Context, uri: Uri): Bitmap {
         val bitmapOriginal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -84,21 +110,25 @@ class MediaPreparer {
         _isCompressing.value = true
         _compressionProgress.value = 0f
 
+        // Cancelling the extraction must stop the compression too — otherwise it kept running
+        // in the background and its output file was left behind.
+        continuation.invokeOnCancellation {
+            VideoCompressor.cancel()
+            _isCompressing.value = false
+        }
+
         VideoCompressor.start(
             context = context,
             uris = listOf(videoUri),
             isStreamable = false,
-            sharedStorageConfiguration = SharedStorageConfiguration(
-                saveAt = SaveLocation.movies,
-                subFolderName = "BakeItOff_Temp"
-            ),
+            appSpecificStorageConfiguration = AppSpecificStorageConfiguration(subFolderName = TEMP_FOLDER),
             configureWith = Configuration(
                 quality = VideoQuality.LOW,
                 disableAudio = false,
                 keepOriginalResolution = false,
                 videoWidth = 480.0,
                 videoHeight = 854.0,
-                videoNames = listOf("bakeitoff_${System.currentTimeMillis()}"),
+                videoNames = listOf("$VIDEO_PREFIX${System.currentTimeMillis()}"),
                 isMinBitrateCheckEnabled = false
             ),
             listener = object : CompressionListener {
@@ -108,6 +138,11 @@ class MediaPreparer {
 
                 override fun onSuccess(index: Int, size: Long, path: String?) {
                     _isCompressing.value = false
+                    if (!continuation.isActive) {
+                        // Finished just after a cancel: nobody will use or delete this file.
+                        path?.let { File(it).delete() }
+                        return
+                    }
                     if (path != null) {
                         continuation.resume(Uri.fromFile(File(path)))
                     } else {
@@ -129,6 +164,12 @@ class MediaPreparer {
                 }
             }
         )
+    }
+
+    private companion object {
+        const val TEMP_FOLDER = "bakeitoff_temp"
+        const val VIDEO_PREFIX = "bakeitoff_"
+        const val LEGACY_SHARED_FOLDER = "BakeItOff_Temp"
     }
 
     private fun Bitmap.resizeForAi(maxDimension: Int = 1024): Bitmap {
