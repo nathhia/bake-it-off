@@ -52,14 +52,6 @@ class RecipeViewModel(
         getApplication<Application>().startService(intent)
     }
 
-    fun processLink(url: String) {
-        val intent = Intent(getApplication(), RecipeExtractionService::class.java).apply {
-            action = RecipeExtractionService.ACTION_PROCESS_LINK
-            putExtra(RecipeExtractionService.EXTRA_URL, url)
-        }
-        ContextCompat.startForegroundService(getApplication(), intent)
-    }
-
     fun resetToInitial() {
         RecipeExtractionState.resetToInitial()
     }

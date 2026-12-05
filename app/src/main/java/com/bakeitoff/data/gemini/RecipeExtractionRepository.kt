@@ -21,8 +21,6 @@ class RecipeExtractionRepository(
     private val apiKeyManager: ApiKeyManager
 ) {
 
-    suspend fun extractFromUrl(url: String): String? = extractor.extractFromUrl(url)
-
     suspend fun generateFromText(description: String): String? = extractor.generateFromText(description)
 
     suspend fun extractFromMedia(

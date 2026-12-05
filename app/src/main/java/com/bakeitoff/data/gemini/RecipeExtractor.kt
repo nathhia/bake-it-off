@@ -98,20 +98,6 @@ class RecipeExtractor(private val apiKeyManager: ApiKeyManager) {
         }
     """.trimIndent()
 
-    suspend fun extractFromUrl(url: String): String? = withContext(Dispatchers.IO) {
-        try {
-            val prompt = "Analise o conteúdo desta URL e extraia a receita em formato JSON: $url"
-            val requestBody = buildRequestBody(prompt)
-            val text = callGemini(requestBody)
-            return@withContext sanitizeJson(text)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext null
-        }
-    }
-
     private fun sanitizeJson(rawText: String?): String? {
         val text = rawText?.trim() ?: return null
         return if (text.startsWith("```")) {

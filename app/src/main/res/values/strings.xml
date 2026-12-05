@@ -30,6 +30,7 @@
     <string name="salvando_no_caderno">Salvando no seu caderno…</string>
     <string name="link_tiktok_reels">Link do TikTok / Reels (Opcional)</string>
     <string name="link_precisa_de_midia">Anexe o vídeo ou os prints da receita. A IA não consegue abrir o link.</string>
+    <string name="extracao_ja_em_andamento">Espere a receita atual terminar e envie de novo.</string>
     <string name="erro_sem_midia">Não encontrei nenhum vídeo ou imagem pra extrair a receita.</string>
     <string name="adaptacoes_receita">Adaptações na Receita (Opcional)</string>
     <string name="o_que_quer_comer">O que você quer comer?</string>

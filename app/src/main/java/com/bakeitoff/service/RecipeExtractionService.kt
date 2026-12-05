@@ -6,21 +6,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.IBinder
 import android.util.Log
+import android.widget.Toast
 import com.bakeitoff.BakeItOffApplication
 import com.bakeitoff.R
 import com.bakeitoff.data.gemini.ExtractionOutcome
 import com.bakeitoff.data.gemini.ExtractionPhase
 import com.bakeitoff.data.gemini.MediaPreparationException
 import com.bakeitoff.data.gemini.PreparedMedia
-import com.bakeitoff.data.model.Recipe
 import com.bakeitoff.data.model.isCulinary
 import com.bakeitoff.notifications.NotificationHelper
-import com.bakeitoff.util.extractFirstUrl
 import com.bakeitoff.viewmodel.RecipeExtractionState
 import com.bakeitoff.viewmodel.RecipeJsonParser
 import com.bakeitoff.viewmodel.RecipeParseResult
 import com.bakeitoff.viewmodel.RecipeUiState
-import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +28,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Runs the recipe extraction pipeline (media upload, Gemini polling/extraction, link
- * scraping, text generation) as a foreground service instead of inside RecipeViewModel's
+ * Runs the recipe extraction pipeline (media upload, Gemini polling/extraction, text
+ * generation) as a foreground service instead of inside RecipeViewModel's
  * viewModelScope. A ViewModel is cleared as soon as its screen goes away, and Android is
  * free to kill an app process that's simply sitting in the background with no foreground
  * service — both of which used to silently drop an in-progress extraction if the user
@@ -43,6 +41,7 @@ class RecipeExtractionService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var currentJob: Job? = null
+    private var currentProgressText = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,19 +64,24 @@ class RecipeExtractionService : Service() {
             return START_NOT_STICKY
         }
 
-        // Don't let a second share/request interrupt one that's already cooking. Cancelling
-        // it to start the new one would silently throw away whatever was already in
-        // flight — exactly the kind of silent loss this whole service exists to prevent,
-        // just triggered by a second share instead of the OS killing the app. Simplest safe
-        // behavior: finish what's running; she can re-share the new one once it's done.
+        // Don't let a second request interrupt one that's already cooking: cancelling it would
+        // throw away whatever was in flight. Finish what's running and tell her to send the new
+        // one again afterwards. startForeground still has to be called for every
+        // startForegroundService, or Android kills the app; it reposts the current progress text.
         if (currentJob?.isActive == true) {
             Log.w("BakeItOffDebug", "Extração já em andamento, ignorando novo pedido ($action) até terminar.")
+            startForeground(
+                NotificationHelper.PROGRESS_NOTIFICATION_ID,
+                NotificationHelper.buildProgressNotification(this, currentProgressText)
+            )
+            Toast.makeText(this, R.string.extracao_ja_em_andamento, Toast.LENGTH_LONG).show()
             return START_NOT_STICKY
         }
 
+        currentProgressText = progressTextFor(action)
         startForeground(
             NotificationHelper.PROGRESS_NOTIFICATION_ID,
-            NotificationHelper.buildProgressNotification(this, progressTextFor(action))
+            NotificationHelper.buildProgressNotification(this, currentProgressText)
         )
 
         val app = application as BakeItOffApplication
@@ -86,7 +90,6 @@ class RecipeExtractionService : Service() {
             try {
                 when (action) {
                     ACTION_PROCESS_MEDIA -> runMediaExtraction(app, intent)
-                    ACTION_PROCESS_LINK -> runLinkExtraction(app, intent)
                     ACTION_CREATE_FROM_TEXT -> runTextExtraction(app, intent)
                 }
             } finally {
@@ -154,23 +157,6 @@ class RecipeExtractionService : Service() {
             publishResult(RecipeUiState.Error("Erro ao processar mídias: ${e.localizedMessage}"))
         } finally {
             preparedMedia?.compressedVideoUri?.let { app.mediaPreparer.deleteTemporaryVideo(it) }
-        }
-    }
-
-    private suspend fun runLinkExtraction(app: BakeItOffApplication, intent: Intent) {
-        val url = intent.getStringExtra(EXTRA_URL) ?: return
-        RecipeExtractionState.update(RecipeUiState.Extracting)
-
-        val recipeJson = app.extractionRepository.extractFromUrl(url)
-        if (recipeJson != null) {
-            try {
-                val recipe = RecipeJsonParser.sanitize(Gson().fromJson(recipeJson, Recipe::class.java))
-                publishResult(RecipeUiState.Success(recipe).withLink(extractFirstUrl(url)))
-            } catch (e: Exception) {
-                publishResult(RecipeUiState.Error("A IA retornou um formato inesperado do link."))
-            }
-        } else {
-            publishResult(RecipeUiState.Error("Não foi possível extrair a receita do link."))
         }
     }
 
@@ -251,20 +237,19 @@ class RecipeExtractionService : Service() {
     }
 
     private fun updateProgressNotification(text: String) {
+        currentProgressText = text
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(NotificationHelper.PROGRESS_NOTIFICATION_ID, NotificationHelper.buildProgressNotification(this, text))
     }
 
     companion object {
         const val ACTION_PROCESS_MEDIA = "com.bakeitoff.action.PROCESS_MEDIA"
-        const val ACTION_PROCESS_LINK = "com.bakeitoff.action.PROCESS_LINK"
         const val ACTION_CREATE_FROM_TEXT = "com.bakeitoff.action.CREATE_FROM_TEXT"
         const val ACTION_CANCEL = "com.bakeitoff.action.CANCEL"
 
         const val EXTRA_URIS = "extra_uris"
         const val EXTRA_LINK_TEXT = "extra_link_text"
         const val EXTRA_EXTRA_PROMPT = "extra_extra_prompt"
-        const val EXTRA_URL = "extra_url"
         const val EXTRA_DESCRIPTION = "extra_description"
     }
 }
