@@ -86,6 +86,8 @@
     <string name="remover_desc">Remover</string>
     <string name="passo_indexado">Passo %1$d</string>
     <string name="remover_passo_desc">Remover Passo</string>
+    <string name="inserir_passo_aqui">Inserir passo aqui</string>
+    <string name="inserir_ingrediente_aqui">Inserir ingrediente aqui</string>
     <string name="adicionar_passo">Adicionar Passo</string>
     <string name="dica_indexada">Dica %1$d</string>
     <string name="remover_dica_desc">Remover Dica</string>

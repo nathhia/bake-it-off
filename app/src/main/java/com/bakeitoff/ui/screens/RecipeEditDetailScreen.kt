@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
@@ -206,7 +207,7 @@ fun RecipeEditDetailScreen(
                 }
 
                 // Cards for the ingredients in this section
-                items(sectionList) { currentIngredient ->
+                itemsIndexed(sectionList) { positionInSection, currentIngredient ->
                     // Look up the index live to avoid crashes if something gets deleted
                     val index = editableIngredients.indexOfFirst { it === currentIngredient }
 
@@ -231,6 +232,15 @@ fun RecipeEditDetailScreen(
                                 IconButton(onClick = { editableIngredients.removeAt(index) }) {
                                     Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.remover_desc), tint = MaterialTheme.colorScheme.error)
                                 }
+                            }
+                        }
+                        // The section's "Adicionar" button already covers the end of the list.
+                        if (positionInSection < sectionList.lastIndex) {
+                            InsertHereDivider(contentDescription = stringResource(R.string.inserir_ingrediente_aqui)) {
+                                editableIngredients.add(
+                                    index + 1,
+                                    Ingredient(quantity = "", unit = "", item = "", section = currentIngredient.section)
+                                )
                             }
                         }
                     }
@@ -281,6 +291,7 @@ fun RecipeEditDetailScreen(
             }
 
             itemsIndexed(editableSteps) { index, step ->
+                Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -301,6 +312,13 @@ fun RecipeEditDetailScreen(
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.remover_passo_desc), tint = MaterialTheme.colorScheme.error)
                     }
+                }
+                // "Adicionar Passo" below the list already covers the end.
+                if (index < editableSteps.lastIndex) {
+                    InsertHereDivider(contentDescription = stringResource(R.string.inserir_passo_aqui)) {
+                        editableSteps.add(index + 1, "")
+                    }
+                }
                 }
             }
 
@@ -425,5 +443,28 @@ fun RecipeEditDetailScreenPreview() {
             onSave = {},
             onCancel = {}
         )
+    }
+}
+
+// A thin line with a small "+" between two items: tapping it inserts an empty item right there,
+// instead of only at the end of the list.
+@Composable
+private fun InsertHereDivider(contentDescription: String, onInsert: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, end = 56.dp), // end: lines up with the text field, not the trash icon
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        IconButton(onClick = onInsert, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Default.AddCircleOutline,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
