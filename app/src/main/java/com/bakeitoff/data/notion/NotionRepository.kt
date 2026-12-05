@@ -19,6 +19,10 @@ import java.util.concurrent.TimeUnit
 
 class NotionRepository(private val integrationToken: String, private val databaseId: String) {
 
+    private companion object {
+        const val NOTION_VERSION = "2022-06-28"
+    }
+
     val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS) // Time to connect
         // 60s read timeout: with many recipes (paginated 100 at a time, each with
@@ -49,7 +53,10 @@ class NotionRepository(private val integrationToken: String, private val databas
     // null on failure — the caller uses that id to update the local list right
     // away, without depending on a new fetch (Notion's query API can take a few
     // seconds to "see" a page that was just created).
-    suspend fun saveRecipe(recipe: Recipe): String? {
+    // rewriteBody: also rewrite an existing page's body, for when ingredients, steps or tips
+    // changed. The PATCH below only touches the columns, so without this the page she reads in
+    // Notion kept the recipe as first extracted. New pages always get a body.
+    suspend fun saveRecipe(recipe: Recipe, rewriteBody: Boolean = false): String? {
         try {
 
             // ==========================================
@@ -97,84 +104,7 @@ class NotionRepository(private val integrationToken: String, private val databas
             // ==========================================
 
             if (recipe.id.isNullOrBlank()) {
-                val pageBlocks = mutableListOf<NotionBlock>()
-
-                pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Ingredientes"))))))
-
-                val groupedIngredients = recipe.ingredients.groupBy { it.section }
-                groupedIngredients.forEach { (section, list) ->
-                    if (!section.isNullOrEmpty()) {
-                        pageBlocks.add(
-                            Heading3Block(
-                                NotionRichText(
-                                    listOf(
-                                        TextObject(
-                                            TextContent(
-                                                section
-                                            )
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    }
-                    list.forEach { ing ->
-                        val ingredientText = ing.displayText()
-
-                        pageBlocks.add(
-                            BulletedListBlock(
-                                NotionRichText(
-                                    listOf(
-                                        TextObject(
-                                            TextContent(ingredientText)
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    }
-                }
-
-                if (recipe.videoTips.isNotEmpty()) {
-                    pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Dicas e Comentários"))))))
-
-                    recipe.videoTips.forEach { tip ->
-                        val icon = when (tip.source) {
-                            "IA" -> "💡 "
-                            "Pessoal" -> "📝 "
-                            else -> "📹 "
-                        }
-                        pageBlocks.add(
-                            BulletedListBlock(
-                                NotionRichText(
-                                    listOf(
-                                        TextObject(
-                                            TextContent(icon + tip.text)
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    }
-                }
-
-                pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Modo de Preparo"))))))
-
-                recipe.steps.forEach { step ->
-                    pageBlocks.add(
-                        NumberedListBlock(
-                            NotionRichText(
-                                listOf(
-                                    TextObject(
-                                        TextContent(
-                                            step
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    )
-                }
+                val pageBlocks = buildPageBlocks(recipe)
 
                 // ==========================================
                 // PART 3: Fire the final request
@@ -211,7 +141,13 @@ class NotionRepository(private val integrationToken: String, private val databas
 
                 return if (response.isSuccessful) {
                     Log.d("BakeItOffDebug", "Receita ATUALIZADA com sucesso no Notion!")
-                    recipe.id
+                    if (rewriteBody && !replacePageBody(recipe.id, buildPageBlocks(recipe))) {
+                        // The columns are saved, but the body isn't: report failure so she can
+                        // save again — that re-runs the whole rewrite from the page's current state.
+                        null
+                    } else {
+                        recipe.id
+                    }
                 } else {
                     Log.e("BakeItOffDebug", "Erro ao atualizar: ${response.errorBody()?.string()}")
                     null
@@ -224,6 +160,141 @@ class NotionRepository(private val integrationToken: String, private val databas
             e.printStackTrace()
             return null
         }
+    }
+
+    // The page body: ingredients by section, tips and numbered steps — what she reads in Notion.
+    private fun buildPageBlocks(recipe: Recipe): List<NotionBlock> {
+        val pageBlocks = mutableListOf<NotionBlock>()
+
+        pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Ingredientes"))))))
+
+        val groupedIngredients = recipe.ingredients.groupBy { it.section }
+        groupedIngredients.forEach { (section, list) ->
+            if (!section.isNullOrEmpty()) {
+                pageBlocks.add(
+                    Heading3Block(
+                        NotionRichText(
+                            listOf(
+                                TextObject(
+                                    TextContent(
+                                        section
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+            list.forEach { ing ->
+                val ingredientText = ing.displayText()
+
+                pageBlocks.add(
+                    BulletedListBlock(
+                        NotionRichText(
+                            listOf(
+                                TextObject(
+                                    TextContent(ingredientText)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+        }
+
+        if (recipe.videoTips.isNotEmpty()) {
+            pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Dicas e Comentários"))))))
+
+            recipe.videoTips.forEach { tip ->
+                val icon = when (tip.source) {
+                    "IA" -> "💡 "
+                    "Pessoal" -> "📝 "
+                    else -> "📹 "
+                }
+                pageBlocks.add(
+                    BulletedListBlock(
+                        NotionRichText(
+                            listOf(
+                                TextObject(
+                                    TextContent(icon + tip.text)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+        }
+
+        pageBlocks.add(Heading2Block(NotionRichText(listOf(TextObject(TextContent("Modo de Preparo"))))))
+
+        recipe.steps.forEach { step ->
+            pageBlocks.add(
+                NumberedListBlock(
+                    NotionRichText(
+                        listOf(
+                            TextObject(
+                                TextContent(
+                                    step
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        }
+
+        return pageBlocks
+    }
+
+    // Writes the new body first and only then deletes the old blocks, so a failure halfway
+    // leaves the page with extra old blocks rather than with no recipe at all.
+    private suspend fun replacePageBody(pageId: String, newBlocks: List<NotionBlock>): Boolean {
+        val oldBlockIds = mutableListOf<String>()
+        var cursor: String? = null
+        do {
+            val response = withNotionRetry { api.getBlockChildren("Bearer $integrationToken", NOTION_VERSION, pageId, cursor) }
+            val body = response.body()
+            if (!response.isSuccessful || body == null) {
+                Log.e("BakeItOffDebug", "Erro ao ler o corpo da página: ${response.errorBody()?.string()}")
+                return false
+            }
+            oldBlockIds += body.results.map { it.id }
+            cursor = if (body.hasMore) body.nextCursor else null
+        } while (cursor != null)
+
+        // The API takes at most 100 blocks per append.
+        for (chunk in newBlocks.chunked(100)) {
+            val response = withNotionRetry {
+                api.appendBlockChildren("Bearer $integrationToken", NOTION_VERSION, pageId, AppendBlockChildrenRequest(chunk))
+            }
+            if (!response.isSuccessful) {
+                Log.e("BakeItOffDebug", "Erro ao escrever o corpo da página: ${response.errorBody()?.string()}")
+                return false
+            }
+        }
+
+        for (blockId in oldBlockIds) {
+            val response = withNotionRetry { api.deleteBlock("Bearer $integrationToken", NOTION_VERSION, blockId) }
+            if (!response.isSuccessful) {
+                Log.e("BakeItOffDebug", "Erro ao apagar bloco antigo: ${response.errorBody()?.string()}")
+                return false
+            }
+        }
+        Log.d("BakeItOffDebug", "Corpo da página reescrito (${newBlocks.size} blocos novos, ${oldBlockIds.size} antigos apagados).")
+        return true
+    }
+
+    // Notion allows about 3 requests per second and answers 429 past that — likely when
+    // deleting a long page block by block — so wait as it asks and try again.
+    private suspend fun <T> withNotionRetry(call: suspend () -> retrofit2.Response<T>): retrofit2.Response<T> {
+        var response = call()
+        repeat(3) {
+            if (response.code() != 429) return response
+            val waitSeconds = response.headers()["Retry-After"]?.toLongOrNull() ?: 1L
+            kotlinx.coroutines.delay(waitSeconds.coerceIn(1, 10) * 1000)
+            response = call()
+        }
+        return response
     }
 
     // Lets the exception propagate instead of swallowing it and emitting an empty

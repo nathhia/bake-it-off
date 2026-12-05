@@ -84,6 +84,16 @@ data class UpdateFullPageRequest(
     val properties: RecipeProperties
 )
 
+data class AppendBlockChildrenRequest(val children: List<NotionBlock>)
+
+data class BlockChildrenResponse(
+    val results: List<BlockRef>,
+    @SerializedName("has_more") val hasMore: Boolean = false,
+    @SerializedName("next_cursor") val nextCursor: String? = null
+)
+
+data class BlockRef(val id: String)
+
 open class NotionBlock(
     val `object`: String = "block",
     val type: String

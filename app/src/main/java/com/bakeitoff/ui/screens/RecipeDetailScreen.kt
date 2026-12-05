@@ -137,8 +137,14 @@ fun RecipeDetailScreen(
                 // before this, the screen closed and assumed success right away, silently
                 // losing the edit if the connection dropped in the meantime.
                 if (!isSaving) {
+                    // The page body in Notion repeats ingredients, steps and tips, so it only
+                    // needs rewriting when one of those changed.
+                    val original = recipe!!
+                    val bodyChanged = editedRecipe.ingredients != original.ingredients ||
+                        editedRecipe.steps != original.steps ||
+                        editedRecipe.videoTips != original.videoTips
                     coroutineScope.launch {
-                        val success = viewModel.saveRecipeToNotion(editedRecipe)
+                        val success = viewModel.saveRecipeToNotion(editedRecipe, rewriteBody = bodyChanged)
                         if (success) {
                             onEditingChange(false)
                         }

@@ -2,11 +2,14 @@ package com.bakeitoff.data.notion
 
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 interface NotionApiService {
 
@@ -57,5 +60,30 @@ interface NotionApiService {
         @Header("Notion-Version") version: String,
         @Path("page_id") pageId: String,
         @Body request: ArchivePageRequest
+    ): Response<okhttp3.ResponseBody>
+
+    // Page body = the page's child blocks. Used to rewrite the body when a recipe is edited.
+    @GET("v1/blocks/{block_id}/children")
+    suspend fun getBlockChildren(
+        @Header("Authorization") token: String,
+        @Header("Notion-Version") version: String,
+        @Path("block_id") blockId: String,
+        @Query("start_cursor") startCursor: String? = null,
+        @Query("page_size") pageSize: Int = 100
+    ): Response<BlockChildrenResponse>
+
+    @PATCH("v1/blocks/{block_id}/children")
+    suspend fun appendBlockChildren(
+        @Header("Authorization") token: String,
+        @Header("Notion-Version") version: String,
+        @Path("block_id") blockId: String,
+        @Body request: AppendBlockChildrenRequest
+    ): Response<okhttp3.ResponseBody>
+
+    @DELETE("v1/blocks/{block_id}")
+    suspend fun deleteBlock(
+        @Header("Authorization") token: String,
+        @Header("Notion-Version") version: String,
+        @Path("block_id") blockId: String
     ): Response<okhttp3.ResponseBody>
 }

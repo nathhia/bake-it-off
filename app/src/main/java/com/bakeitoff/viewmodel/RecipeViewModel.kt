@@ -248,10 +248,10 @@ class RecipeViewModel(
 
     // Suspends and returns the result: the caller decides what to do on screen
     // (close the edit view, navigate, etc.) only after knowing whether it actually saved.
-    suspend fun saveRecipeToNotion(recipe: Recipe): Boolean {
+    suspend fun saveRecipeToNotion(recipe: Recipe, rewriteBody: Boolean = false): Boolean {
         _isSavingToNotion.value = true
         try {
-            val pageId = notionRepository.saveRecipe(recipe)
+            val pageId = notionRepository.saveRecipe(recipe, rewriteBody)
             if (pageId != null) {
                 _uiEvent.emit("Receita salva no Notion! 🎉")
                 val savedRecipe = recipe.copy(id = pageId)
