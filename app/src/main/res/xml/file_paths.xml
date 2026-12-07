@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Recipe card images generated for sharing (RecipeSharer). -->
+    <cache-path name="shared_recipes" path="shared_recipes/" />
+</paths>

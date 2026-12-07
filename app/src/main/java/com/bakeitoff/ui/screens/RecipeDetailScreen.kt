@@ -44,6 +44,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bakeitoff.R
+import com.bakeitoff.share.RecipeSharer
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import com.bakeitoff.ui.components.RecipeTipsSection
 import com.bakeitoff.ui.components.StatusSelector
 import com.bakeitoff.viewmodel.RecipeViewModel
@@ -193,6 +196,7 @@ fun RecipeDetailContent(
     onStatusChange: (String) -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val shareScope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val isCollapsed = scrollBehavior.state.collapsedFraction > 0.5f
     val context = LocalContext.current
@@ -237,6 +241,22 @@ fun RecipeDetailContent(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.compartilhar)) },
+                            onClick = {
+                                showMenu = false
+                                shareScope.launch {
+                                    try {
+                                        RecipeSharer.share(context, recipe)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Log.e("BakeItOffDebug", "Falha ao compartilhar receita", e)
+                                        Toast.makeText(context, R.string.erro_compartilhar, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.editar)) },
                             onClick = {

@@ -30,6 +30,12 @@
     <string name="salvando_no_caderno">Salvando no seu caderno…</string>
     <string name="link_tiktok_reels">Link do TikTok / Reels (Opcional)</string>
     <string name="link_precisa_de_midia">Anexe o vídeo ou os prints da receita. A IA não consegue abrir o link.</string>
+    <string name="compartilhar">Compartilhar</string>
+    <string name="compartilhar_receita">Compartilhar receita</string>
+    <string name="erro_compartilhar">Não consegui gerar as imagens da receita.</string>
+    <string name="dicas_compartilhar">Dicas</string>
+    <string name="secao_continuacao">%1$s (continuação)</string>
+    <string name="assinatura_compartilhar">Bake It Off 🧁</string>
     <string name="extracao_ja_em_andamento">Espere a receita atual terminar e envie de novo.</string>
     <string name="erro_sem_midia">Não encontrei nenhum vídeo ou imagem pra extrair a receita.</string>
     <string name="adaptacoes_receita">Adaptações na Receita (Opcional)</string>
