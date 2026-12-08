@@ -78,6 +78,15 @@
     <string name="minha_observacao">📝 Minha observação</string>
     <string name="dica_do_video">📹 Dica do vídeo</string>
 
+    <!-- ShoppingListScreen -->
+    <string name="lista_de_compras">Lista de compras</string>
+    <string name="o_que_tem_em_casa">O que você já tem em casa?</string>
+    <string name="lista_de_compras_dica">Marque o que já tem. O que ficar sem marcar vai para a lista de compras.</string>
+    <string name="ja_tem_tudo">Você já tem tudo! 🎉</string>
+    <string name="enviar_o_que_falta">Enviar o que falta (%1$d)</string>
+    <string name="enviar_lista">Enviar lista de compras</string>
+    <string name="recomecar_lista">Recomeçar lista</string>
+
     <!-- RecipeEditDetailScreen -->
     <string name="editar_receita_titulo">Editar Receita</string>
     <string name="salvar">Salvar</string>

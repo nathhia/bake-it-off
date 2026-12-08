@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +61,8 @@ fun RecipeDetailScreen(
     viewModel: RecipeViewModel,
     isEditing: Boolean,
     onEditingChange: (Boolean) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onShoppingListClick: () -> Unit = {}
 ) {
     val recipe by viewModel.selectedRecipe.collectAsState()
     val isSaving by viewModel.isSavingToNotion
@@ -178,6 +180,7 @@ fun RecipeDetailScreen(
             onStatusChange = { newStatus ->
                 viewModel.updateStatus(recipe!!, newStatus)
             },
+            onShoppingList = onShoppingListClick,
         )
     }
 }
@@ -194,6 +197,7 @@ fun RecipeDetailContent(
     onDelete: () -> Unit,
     onBack: () -> Unit,
     onStatusChange: (String) -> Unit,
+    onShoppingList: () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
@@ -318,12 +322,32 @@ fun RecipeDetailContent(
 
             // Ingredients
             item {
-                Text(
-                    text = stringResource(R.string.ingredientes),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.ingredientes),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (recipe.ingredients.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = onShoppingList,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ShoppingCart,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.lista_de_compras))
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
 

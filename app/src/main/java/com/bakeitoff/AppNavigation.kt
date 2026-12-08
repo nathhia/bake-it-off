@@ -15,6 +15,7 @@ import androidx.navigation.compose.rememberNavController
 import com.bakeitoff.ui.screens.RecipeDetailScreen
 import com.bakeitoff.ui.screens.RecipeListScreen
 import com.bakeitoff.ui.screens.RecipeScreen
+import com.bakeitoff.ui.screens.ShoppingListScreen
 import com.bakeitoff.viewmodel.RecipeViewModel
 
 @Composable
@@ -74,7 +75,18 @@ fun BakeItOffApp(viewModel: RecipeViewModel) {
                 onEditingChange = { isEditingRecipe = it },
                 onBackClick = {
                     navController.popBackStack()
+                },
+                onShoppingListClick = {
+                    navController.navigate("shopping_list") { launchSingleTop = true }
                 }
+            )
+        }
+
+        // Route 4: shopping list for the selected recipe
+        composable("shopping_list") {
+            ShoppingListScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() }
             )
         }
     }
