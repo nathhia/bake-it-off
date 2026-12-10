@@ -158,7 +158,8 @@ fun RecipeDetailScreen(
             },
             onCancel = {
                 onEditingChange(false)
-            }
+            },
+            isSaving = isSaving
         )
     } else {
         RecipeDetailContent(

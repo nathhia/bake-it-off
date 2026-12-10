@@ -10,6 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -21,6 +24,7 @@ class NotionRepository(private val integrationToken: String, private val databas
 
     private companion object {
         const val NOTION_VERSION = "2022-06-28"
+        private const val DELETE_BATCH = 3
     }
 
     val client = OkHttpClient.Builder()
@@ -273,12 +277,22 @@ class NotionRepository(private val integrationToken: String, private val databas
             }
         }
 
-        for (blockId in oldBlockIds) {
-            val response = withNotionRetry { api.deleteBlock("Bearer $integrationToken", NOTION_VERSION, blockId) }
-            if (!response.isSuccessful) {
-                Log.e("BakeItOffDebug", "Erro ao apagar bloco antigo: ${response.errorBody()?.string()}")
-                return false
+        // Notion has no bulk delete, so each old block is one request. Sending them one at a
+        // time took ~26 s for a long recipe; a few at once stays near Notion's rate limit
+        // (429s are retried by withNotionRetry) and is several times faster.
+        for (batch in oldBlockIds.chunked(DELETE_BATCH)) {
+            val allDeleted = coroutineScope {
+                batch.map { blockId ->
+                    async {
+                        val response = withNotionRetry { api.deleteBlock("Bearer $integrationToken", NOTION_VERSION, blockId) }
+                        if (!response.isSuccessful) {
+                            Log.e("BakeItOffDebug", "Erro ao apagar bloco antigo: ${response.errorBody()?.string()}")
+                        }
+                        response.isSuccessful
+                    }
+                }.awaitAll().all { it }
             }
+            if (!allDeleted) return false
         }
         Log.d("BakeItOffDebug", "Corpo da página reescrito (${newBlocks.size} blocos novos, ${oldBlockIds.size} antigos apagados).")
         return true

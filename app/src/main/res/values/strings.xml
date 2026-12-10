@@ -90,6 +90,7 @@
     <!-- RecipeEditDetailScreen -->
     <string name="editar_receita_titulo">Editar Receita</string>
     <string name="salvar">Salvar</string>
+    <string name="salvando">Salvando…</string>
     <string name="titulo_da_receita">Título da Receita</string>
     <string name="link_da_receita_label">Link da receita</string>
     <string name="link_guardado_durante_edicao">Link guardado! Termine a edição pra usá-lo.</string>

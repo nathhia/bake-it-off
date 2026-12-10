@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -58,7 +60,8 @@ import com.bakeitoff.R
 fun RecipeEditDetailScreen(
     originalRecipe: Recipe,
     onSave: (Recipe) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    isSaving: Boolean = false
 ) {
     var title by remember { mutableStateOf(originalRecipe.title) }
     var link by remember { mutableStateOf(originalRecipe.link ?: "") }
@@ -87,12 +90,12 @@ fun RecipeEditDetailScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.editar_receita_titulo)) },
                 navigationIcon = {
-                    IconButton(onClick = onCancel) {
+                    IconButton(onClick = onCancel, enabled = !isSaving) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancelar))
                     }
                 },
                 actions = {
-                    TextButton(onClick = {
+                    TextButton(enabled = !isSaving, onClick = {
                         // 2. Save every edit onto the final object
                         val updatedRecipe = originalRecipe.copy(
                             title = title,
@@ -104,7 +107,15 @@ fun RecipeEditDetailScreen(
                         )
                         onSave(updatedRecipe)
                     }) {
-                        Text(stringResource(R.string.salvar), fontWeight = FontWeight.Bold)
+                        if (isSaving) {
+                            // Saving a long recipe can take several seconds; without this the
+                            // button looked dead and she tapped it again and again.
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.salvando), fontWeight = FontWeight.Bold)
+                        } else {
+                            Text(stringResource(R.string.salvar), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             )
