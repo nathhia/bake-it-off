@@ -36,6 +36,7 @@
     <string name="dicas_compartilhar">Dicas</string>
     <string name="secao_continuacao">%1$s (continuação)</string>
     <string name="assinatura_compartilhar">Bake It Off 🧁</string>
+    <string name="legenda_copiada">Nome e link copiados. Cole na conversa, se quiser.</string>
     <string name="extracao_ja_em_andamento">Espere a receita atual terminar e envie de novo.</string>
     <string name="erro_sem_midia">Não encontrei nenhum vídeo ou imagem pra extrair a receita.</string>
     <string name="adaptacoes_receita">Adaptações na Receita (Opcional)</string>

@@ -1,11 +1,13 @@
 package com.bakeitoff.share
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.bakeitoff.MainActivity
 import com.bakeitoff.R
@@ -16,7 +18,7 @@ import java.io.File
 
 /**
  * Turns a recipe into card images (see RecipeCardRenderer) and opens Android's share sheet
- * with all of them at once. The files live in the app's cache, never in the gallery, and the
+ * with all of them at once, without a caption (the title and link are copied instead). The files live in the app's cache, never in the gallery, and the
  * previous share's files are replaced each time.
  */
 object RecipeSharer {
@@ -29,11 +31,17 @@ object RecipeSharer {
             withContext(Dispatchers.IO) { writeImages(context, recipe, bitmaps) }
         }
 
-        val caption = listOfNotNull(recipe.title, recipe.link?.takeIf { it.isNotBlank() }).joinToString("\n")
+        // No caption on the images: with several images WhatsApp repeats it on each one. The
+        // title is on the first card and the link on the last; title + clickable link go to the
+        // clipboard so she can paste them as a single message if she wants.
+        val caption = listOfNotNull(recipe.title, recipe.link?.trim()?.takeIf { it.isNotEmpty() }).joinToString("\n")
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(recipe.title, caption))
+        Toast.makeText(context, R.string.legenda_copiada, Toast.LENGTH_LONG).show()
+
         val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "image/png"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            putExtra(Intent.EXTRA_TEXT, caption)
             // Lets the receiving app read the images, and the share sheet show a preview.
             clipData = ClipData.newRawUri(null, uris.first()).apply {
                 uris.drop(1).forEach { addItem(ClipData.Item(it)) }

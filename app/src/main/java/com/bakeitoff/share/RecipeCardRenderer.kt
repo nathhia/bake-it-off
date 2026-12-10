@@ -102,6 +102,7 @@ class RecipeCardRenderer(private val context: Context) {
     private val footerPaint = textPaint(30f, COLOR_PRIMARY, Typeface.DEFAULT_BOLD)
     private val pageNumberPaint = textPaint(30f, COLOR_TEXT_SECONDARY).apply { textAlign = Paint.Align.RIGHT }
     private val runningTitlePaint = textPaint(32f, COLOR_TEXT_SECONDARY, Typeface.DEFAULT_BOLD)
+    private val linkPaint = textPaint(32f, COLOR_TEXT_SECONDARY)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun textPaint(size: Float, color: Int, typeface: Typeface = Typeface.DEFAULT) =
@@ -120,7 +121,7 @@ class RecipeCardRenderer(private val context: Context) {
 
     // ---------- Blocks ----------
 
-    private enum class Kind { SECTION, SUBSECTION, INGREDIENT, STEP, TIP }
+    private enum class Kind { SECTION, SUBSECTION, INGREDIENT, STEP, TIP, LINK }
 
     private sealed interface Block {
         val height: Int
@@ -209,6 +210,7 @@ class RecipeCardRenderer(private val context: Context) {
             Kind.INGREDIENT -> 8
             Kind.STEP -> 20
             Kind.TIP -> 16
+            Kind.LINK -> 44
         }
         private val gapBottom = when (kind) {
             Kind.SECTION -> 18
@@ -336,6 +338,13 @@ class RecipeCardRenderer(private val context: Context) {
                     tipsTitle
                 )
             }
+        }
+
+        // The images go out without a caption (WhatsApp repeats it on every image), so the
+        // original link is written at the end — whoever gets only the images still has it.
+        val link = (recipe.link as String?)?.trim()?.takeIf { it.isNotEmpty() }
+        if (link != null) {
+            blocks += TextBlock(Kind.LINK, layout("🔗 $link", linkPaint, CONTENT_WIDTH), section = null)
         }
         return blocks
     }
