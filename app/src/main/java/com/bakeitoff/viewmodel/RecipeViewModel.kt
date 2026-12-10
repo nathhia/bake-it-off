@@ -11,6 +11,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bakeitoff.data.gemini.ApiKeyManager
 import com.bakeitoff.data.gemini.MediaPreparer
+import com.bakeitoff.cooking.CookResult
+import com.bakeitoff.cooking.CookingFilter
+import com.bakeitoff.cooking.CookingHistory
 import com.bakeitoff.data.model.Recipe
 import com.bakeitoff.data.notion.NotionRepository
 import com.bakeitoff.service.RecipeExtractionService
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class RecipeViewModel(
     application: Application,
@@ -144,6 +148,13 @@ class RecipeViewModel(
             .sorted()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _cookingFilter = MutableStateFlow<CookingFilter?>(null)
+    val cookingFilter: StateFlow<CookingFilter?> = _cookingFilter.asStateFlow()
+
+    fun onCookingFilterChanged(filter: CookingFilter?) {
+        _cookingFilter.value = filter
+    }
+
     fun onStatusChanged(newStatus: String?) {
         _selectedStatus.value = newStatus
     }
@@ -153,10 +164,10 @@ class RecipeViewModel(
         _savedRecipes,
         _searchQuery,
         _selectedTags,
-        _isFavoriteFilter,
-        _selectedStatus
-    ) { recipes, query, tags, isFavoriteOnly, status ->
-        RecipeFilter.apply(recipes, query, tags, isFavoriteOnly, status)
+        combine(_isFavoriteFilter, _selectedStatus, ::Pair),
+        _cookingFilter
+    ) { recipes, query, tags, (isFavoriteOnly, status), cooking ->
+        RecipeFilter.apply(recipes, query, tags, isFavoriteOnly, status, cooking, LocalDate.now())
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -334,6 +345,43 @@ class RecipeViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Marks the recipe as cooked on [date]. Returns the recipe as it was before, so the screen
+     * can offer "Desfazer"; null if nothing changed (already marked that day) or saving failed —
+     * [CookResult] tells which.
+     */
+    suspend fun markCooked(recipe: Recipe, date: LocalDate): CookResult {
+        val id = recipe.id ?: return CookResult.Failed
+        val updated = CookingHistory.markCooked(recipe, date) ?: return CookResult.AlreadyMarked
+        val ok = notionRepository.updateCooked(id, updated.lastCooked, updated.timesCooked, updated.status)
+        if (!ok) return CookResult.Failed
+        replaceRecipe(updated)
+        return CookResult.Marked(previous = recipe)
+    }
+
+    /** Puts back the cooked info (and status) the recipe had before the last mark. */
+    suspend fun undoCooked(previous: Recipe): Boolean {
+        val id = previous.id ?: return false
+        val ok = notionRepository.updateCooked(id, previous.lastCooked, previous.timesCooked, previous.status)
+        if (ok) {
+            // Keeps any other change made meanwhile; only the cooked fields and status go back.
+            val current = _savedRecipes.value.firstOrNull { it.id == id } ?: previous
+            replaceRecipe(
+                current.copy(
+                    lastCooked = previous.lastCooked,
+                    timesCooked = previous.timesCooked,
+                    status = previous.status
+                )
+            )
+        }
+        return ok
+    }
+
+    private fun replaceRecipe(recipe: Recipe) {
+        _savedRecipes.value = _savedRecipes.value.map { if (it.id == recipe.id) recipe else it }
+        if (_selectedRecipe.value?.id == recipe.id) _selectedRecipe.value = recipe
     }
 
     fun cleanTags() {

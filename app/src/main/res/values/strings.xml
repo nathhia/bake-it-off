@@ -78,6 +78,27 @@
     <string name="minha_observacao">📝 Minha observação</string>
     <string name="dica_do_video">📹 Dica do vídeo</string>
 
+    <!-- Histórico: quando cozinhou -->
+    <string name="cozinhou_nunca">🍽️ Você ainda não marcou quando cozinhou essa receita.</string>
+    <string name="cozinhou_ultima_vez">🍽️ Última vez: %1$s (%2$s)</string>
+    <plurals name="cozinhou_vezes">
+        <item quantity="one">Você já cozinhou %1$d vez</item>
+        <item quantity="other">Você já cozinhou %1$d vezes</item>
+    </plurals>
+    <string name="cozinhei_hoje">Cozinhei hoje</string>
+    <string name="outra_data">Outra data</string>
+    <string name="quando_cozinhou">Quando você cozinhou?</string>
+    <string name="marcar">Marcar</string>
+    <string name="cozinhou_marcado">Marcado: cozinhou em %1$s 🍽️</string>
+    <string name="cozinhou_ja_marcado">Já estava marcado em %1$s.</string>
+    <string name="desfazer">Desfazer</string>
+    <string name="erro_historico">Não consegui salvar no Notion. Tente de novo.</string>
+    <string name="card_cozinhou">🍽️ Feita %1$s</string>
+    <string name="card_cozinhou_sem_data">🍽️ Feita, sem data</string>
+    <string name="cozinhou_sem_data">🍽️ Feita, mas sem data registrada. Se lembrar mais ou menos quando foi, use “Outra data”.</string>
+    <string name="filtro_saudade">💜 Saudade</string>
+    <string name="filtro_recentes">🔁 Recentes</string>
+
     <!-- ShoppingListScreen -->
     <string name="lista_de_compras">Lista de compras</string>
     <string name="o_que_tem_em_casa">O que você já tem em casa?</string>

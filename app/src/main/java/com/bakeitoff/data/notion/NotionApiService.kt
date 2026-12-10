@@ -80,6 +80,15 @@ interface NotionApiService {
         @Body request: AppendBlockChildrenRequest
     ): Response<okhttp3.ResponseBody>
 
+    // Adds columns to the recipes database (used once, for the "cooked" history columns).
+    @PATCH("v1/databases/{database_id}")
+    suspend fun updateDatabase(
+        @Header("Authorization") token: String,
+        @Header("Notion-Version") version: String,
+        @Path("database_id") databaseId: String,
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): Response<okhttp3.ResponseBody>
+
     @DELETE("v1/blocks/{block_id}")
     suspend fun deleteBlock(
         @Header("Authorization") token: String,

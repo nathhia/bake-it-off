@@ -33,7 +33,9 @@ object NotionRecipeMapper {
             favorite = props.favorite?.checkbox ?: false,
             status = props.status?.status?.name ?: "Não feito",
             link = link,
-            videoTips = parseTips(tipsStr)
+            videoTips = parseTips(tipsStr),
+            lastCooked = props.lastCooked?.date?.start?.take(10),
+            timesCooked = props.timesCooked?.number?.toInt() ?: 0
         )
     }
 

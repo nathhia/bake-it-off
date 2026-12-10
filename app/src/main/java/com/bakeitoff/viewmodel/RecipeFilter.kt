@@ -1,6 +1,9 @@
 package com.bakeitoff.viewmodel
 
+import com.bakeitoff.cooking.CookingFilter
+import com.bakeitoff.cooking.CookingHistory
 import com.bakeitoff.data.model.Recipe
+import java.time.LocalDate
 import java.text.Normalizer
 
 /**
@@ -15,12 +18,14 @@ object RecipeFilter {
         query: String,
         selectedTags: Set<String>,
         favoriteOnly: Boolean,
-        status: String?
+        status: String?,
+        cooking: CookingFilter? = null,
+        today: LocalDate = LocalDate.now()
     ): List<Recipe> {
         val cleanQuery = normalizeForSearch(query).lowercase()
         val searchTerms = if (cleanQuery.isBlank()) emptyList() else cleanQuery.split(" ")
 
-        return recipes.filter { recipe ->
+        val filtered = recipes.filter { recipe ->
             val matchesSearch = if (searchTerms.isEmpty()) {
                 true
             } else {
@@ -36,7 +41,25 @@ object RecipeFilter {
             val matchesFavorite = !favoriteOnly || recipe.favorite
             val matchesStatus = status == null || recipe.status == status
 
-            matchesSearch && matchesTags && matchesFavorite && matchesStatus
+            val matchesCooking = when (cooking) {
+                null -> true
+                CookingFilter.SAUDADE -> CookingHistory.isSaudade(recipe, today)
+                CookingFilter.RECENT -> CookingHistory.isRecent(recipe, today)
+            }
+
+            matchesSearch && matchesTags && matchesFavorite && matchesStatus && matchesCooking
+        }
+
+        // Saudade: the ones she hasn't cooked for the longest first; then the undated "Feito"
+        // ones (favorites ahead).
+        // Recentes: the latest first.
+        return when (cooking) {
+            null -> filtered
+            CookingFilter.SAUDADE -> filtered.sortedWith(
+                compareBy<Recipe> { CookingHistory.lastCookedDate(it) ?: LocalDate.MAX }
+                    .thenByDescending { it.favorite }
+            )
+            CookingFilter.RECENT -> filtered.sortedByDescending { CookingHistory.lastCookedDate(it) }
         }
     }
 

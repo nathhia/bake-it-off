@@ -32,7 +32,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bakeitoff.R
+import com.bakeitoff.cooking.CookingHistory
 import com.bakeitoff.data.model.Recipe
+import java.time.LocalDate
 import com.bakeitoff.ui.theme.CardBackground
 import com.bakeitoff.ui.theme.LightPink
 
@@ -74,6 +76,20 @@ fun RecipeCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                val last = CookingHistory.lastCookedDate(recipe)
+                val cookedLabel = when {
+                    last != null -> stringResource(R.string.card_cozinhou, CookingHistory.relative(last, LocalDate.now()))
+                    CookingHistory.isDoneWithoutDate(recipe) -> stringResource(R.string.card_cozinhou_sem_data)
+                    else -> null
+                }
+                cookedLabel?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 

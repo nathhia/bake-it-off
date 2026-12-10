@@ -12,7 +12,11 @@ data class Recipe(
     @SerializedName(value = "Status") val status: String = "Não feito",
     @SerializedName("Link") val link: String? = null,
     @SerializedName("dicas_video") val videoTips: List<RecipeTip> = emptyList(),
-    @SerializedName("tags") val tags: List<String> // Also carries the recipe's tags!
+    @SerializedName("tags") val tags: List<String>, // Also carries the recipe's tags!
+    // When she last cooked it (ISO date, "2026-12-10") and how many batches so far. Stored in
+    // Notion; the AI never fills these.
+    val lastCooked: String? = null,
+    val timesCooked: Int = 0
 )
 
 // Title the AI is told to return when the content isn't food (see the system instruction in

@@ -399,6 +399,59 @@ class NotionRepository(private val integrationToken: String, private val databas
             false
         }
     }
+    // Whether the "cooked" columns were already ensured on the database this session.
+    @Volatile
+    private var cookedColumnsReady = false
+
+    /**
+     * Saves when she last cooked the recipe and how many times, plus its status. The first
+     * time, it adds the two columns to the Notion database (adding a column that already
+     * exists with the same type changes nothing), so there's no manual setup in Notion.
+     */
+    suspend fun updateCooked(pageId: String, lastCooked: String?, timesCooked: Int, status: String): Boolean {
+        return try {
+            if (!cookedColumnsReady) {
+                val columns = mapOf(
+                    "properties" to mapOf(
+                        NotionColumns.LAST_COOKED to mapOf("date" to emptyMap<String, Any>()),
+                        NotionColumns.TIMES_COOKED to mapOf("number" to mapOf("format" to "number"))
+                    )
+                )
+                val response = withNotionRetry {
+                    api.updateDatabase("Bearer $integrationToken", NOTION_VERSION, databaseId, columns)
+                }
+                if (!response.isSuccessful) {
+                    Log.e("BakeItOffDebug", "Erro ao criar colunas de histórico: ${response.errorBody()?.string()}")
+                    return false
+                }
+                cookedColumnsReady = true
+            }
+
+            val request = UpdatePageRequest(
+                properties = UpdateProperties(
+                    status = StatusProperty(StatusName(status)),
+                    lastCooked = DateWrite(lastCooked),
+                    timesCooked = NumberWrite(timesCooked)
+                )
+            )
+            val response = withNotionRetry {
+                api.updatePageProperties("Bearer $integrationToken", NOTION_VERSION, pageId, request)
+            }
+            if (response.isSuccessful) {
+                Log.d("BakeItOffDebug", "Histórico atualizado: última vez $lastCooked, $timesCooked vezes")
+                true
+            } else {
+                Log.e("BakeItOffDebug", "Erro ao atualizar histórico: ${response.errorBody()?.string()}")
+                false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("BakeItOffDebug", "Erro de conexão ao atualizar histórico: ${e.message}")
+            false
+        }
+    }
+
     suspend fun deleteRecipe(pageId: String): Boolean {
         return try {
             val response = api.archivePage(

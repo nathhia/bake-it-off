@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.bakeitoff.R
 import com.bakeitoff.ui.components.EmptyState
 import com.bakeitoff.ui.components.RecipeCard
+import com.bakeitoff.cooking.CookingFilter
 import com.bakeitoff.ui.components.StatusFilterBar
 import com.bakeitoff.ui.components.TagFilterBar
 import com.bakeitoff.viewmodel.RecipeViewModel
@@ -49,6 +50,7 @@ fun RecipeListScreen(
     val selectedStatus by viewModel.selectedStatus.collectAsState()
 
     val allStatuses by viewModel.allStatuses.collectAsState()
+    val cookingFilter by viewModel.cookingFilter.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.loadRecipesIfNeeded()
@@ -80,7 +82,9 @@ fun RecipeListScreen(
         selectedStatus = selectedStatus,
         onStatusChanged = { viewModel.onStatusChanged(it)},
         allStatuses = allStatuses,
-        onClearAllTags = { viewModel.cleanTags()}
+        onClearAllTags = { viewModel.cleanTags()},
+        cookingFilter = cookingFilter,
+        onCookingFilterSelect = { viewModel.onCookingFilterChanged(it) }
     )
 }
 
@@ -103,7 +107,9 @@ fun RecipeListContent(
     selectedStatus: String?,
     onStatusChanged: (String?) -> Unit,
     allStatuses: List<String>,
-    onClearAllTags: () -> Unit
+    onClearAllTags: () -> Unit,
+    cookingFilter: CookingFilter? = null,
+    onCookingFilterSelect: (CookingFilter?) -> Unit = {}
 ) {
     Scaffold { paddingValues ->
         Column( // Changed the main Box to a Column to stack the search bar and the list
@@ -192,7 +198,9 @@ fun RecipeListContent(
                 onStatusSelect = { newStatus -> onStatusChanged(newStatus) },
                 options = allStatuses,
                 isFavoriteFilter = isFavoriteFilter,
-                onFavoriteToggle = onFavoriteToggle
+                onFavoriteToggle = onFavoriteToggle,
+                cookingFilter = cookingFilter,
+                onCookingFilterSelect = onCookingFilterSelect
             )
 
             Spacer(modifier = Modifier.height(8.dp))

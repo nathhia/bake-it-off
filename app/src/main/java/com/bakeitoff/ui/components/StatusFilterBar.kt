@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.bakeitoff.R
+import com.bakeitoff.cooking.CookingFilter
 import com.bakeitoff.ui.theme.LightPink
 
 @OptIn(ExperimentalMaterial3Api::class) // In case your project still requires this for FilterChip
@@ -29,7 +30,9 @@ fun StatusFilterBar(
     onStatusSelect: (String?) -> Unit,
     options: List<String>, // This list comes from the ViewModel
     isFavoriteFilter: Boolean,
-    onFavoriteToggle: () -> Unit
+    onFavoriteToggle: () -> Unit,
+    cookingFilter: CookingFilter? = null,
+    onCookingFilterSelect: (CookingFilter?) -> Unit = {}
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
@@ -51,6 +54,18 @@ fun StatusFilterBar(
                     selectedContainerColor = LightPink,
                     containerColor = Color.White
                 )
+            )
+        }
+
+        // "Saudade" (not cooked for 3+ months) and "Recentes" (cooked in the last 2 weeks);
+        // only one at a time, tapping the active one clears it.
+        items(listOf(CookingFilter.SAUDADE to R.string.filtro_saudade, CookingFilter.RECENT to R.string.filtro_recentes)) { (filter, label) ->
+            val isSelected = cookingFilter == filter
+            FilterChip(
+                selected = isSelected,
+                onClick = { onCookingFilterSelect(if (isSelected) null else filter) },
+                label = { Text(stringResource(label)) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = LightPink)
             )
         }
 

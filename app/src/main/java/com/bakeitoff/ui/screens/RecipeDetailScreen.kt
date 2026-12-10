@@ -2,6 +2,11 @@ package com.bakeitoff.ui.screens
 
 import com.bakeitoff.data.model.Ingredient
 import com.bakeitoff.data.model.Recipe
+import com.bakeitoff.cooking.CookResult
+import com.bakeitoff.cooking.CookingHistory
+import com.bakeitoff.ui.components.CookedDatePicker
+import com.bakeitoff.ui.components.CookedSection
+import java.time.LocalDate
 import com.bakeitoff.data.model.displayText
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -182,6 +187,8 @@ fun RecipeDetailScreen(
                 viewModel.updateStatus(recipe!!, newStatus)
             },
             onShoppingList = onShoppingListClick,
+            onMarkCooked = { date -> viewModel.markCooked(recipe!!, date) },
+            onUndoCooked = { previous -> viewModel.undoCooked(previous) },
         )
     }
 }
@@ -199,15 +206,56 @@ fun RecipeDetailContent(
     onBack: () -> Unit,
     onStatusChange: (String) -> Unit,
     onShoppingList: () -> Unit = {},
+    onMarkCooked: suspend (LocalDate) -> CookResult = { CookResult.Failed },
+    onUndoCooked: suspend (Recipe) -> Boolean = { false },
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val shareScope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val isCollapsed = scrollBehavior.state.collapsedFraction > 0.5f
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var savingCooked by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    fun markCooked(date: LocalDate) {
+        if (savingCooked) return
+        shareScope.launch {
+            savingCooked = true
+            val result = try { onMarkCooked(date) } finally { savingCooked = false }
+            when (result) {
+                is CookResult.Marked -> {
+                    val action = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.cozinhou_marcado, CookingHistory.shortDate(date)),
+                        actionLabel = context.getString(R.string.desfazer),
+                        duration = SnackbarDuration.Long
+                    )
+                    if (action == SnackbarResult.ActionPerformed && !onUndoCooked(result.previous)) {
+                        snackbarHostState.showSnackbar(context.getString(R.string.erro_historico))
+                    }
+                }
+                CookResult.AlreadyMarked ->
+                    snackbarHostState.showSnackbar(context.getString(R.string.cozinhou_ja_marcado, CookingHistory.shortDate(date)))
+                CookResult.Failed ->
+                    snackbarHostState.showSnackbar(context.getString(R.string.erro_historico))
+            }
+        }
+    }
+
+
+    if (showDatePicker) {
+        CookedDatePicker(
+            onDismiss = { showDatePicker = false },
+            onPick = { date ->
+                showDatePicker = false
+                markCooked(date)
+            }
+        )
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
                 title = {
@@ -318,7 +366,16 @@ fun RecipeDetailContent(
                     onStatusChange = onStatusChange
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                CookedSection(
+                    recipe = recipe,
+                    saving = savingCooked,
+                    onCookedToday = { markCooked(LocalDate.now()) },
+                    onPickDate = { showDatePicker = true }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             // Ingredients
