@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -348,40 +349,35 @@ class RecipeViewModel(
     }
 
     /**
-     * Marks the recipe as cooked on [date]. Returns the recipe as it was before, so the screen
-     * can offer "Desfazer"; null if nothing changed (already marked that day) or saving failed —
-     * [CookResult] tells which.
+     * Marks the recipe as cooked on [date]. [CookResult.Marked] carries the recipe as it was
+     * before, so the screen can offer "Desfazer".
+     *
+     * Runs in viewModelScope: leaving the screen mid-save must not cancel it halfway (Notion
+     * could already have the new date while the app still shows the old one).
      */
-    suspend fun markCooked(recipe: Recipe, date: LocalDate): CookResult {
-        val id = recipe.id ?: return CookResult.Failed
-        val updated = CookingHistory.markCooked(recipe, date) ?: return CookResult.AlreadyMarked
+    suspend fun markCooked(recipe: Recipe, date: LocalDate): CookResult = viewModelScope.async {
+        val id = recipe.id ?: return@async CookResult.Failed
+        val updated = CookingHistory.markCooked(recipe, date) ?: return@async CookResult.AlreadyMarked
         val ok = notionRepository.updateCooked(id, updated.lastCooked, updated.timesCooked, updated.status)
-        if (!ok) return CookResult.Failed
-        replaceRecipe(updated)
-        return CookResult.Marked(previous = recipe)
-    }
+        if (!ok) return@async CookResult.Failed
+        applyCooked(id, updated)
+        CookResult.Marked(previous = recipe)
+    }.await()
 
     /** Puts back the cooked info (and status) the recipe had before the last mark. */
-    suspend fun undoCooked(previous: Recipe): Boolean {
-        val id = previous.id ?: return false
+    suspend fun undoCooked(previous: Recipe): Boolean = viewModelScope.async {
+        val id = previous.id ?: return@async false
         val ok = notionRepository.updateCooked(id, previous.lastCooked, previous.timesCooked, previous.status)
-        if (ok) {
-            // Keeps any other change made meanwhile; only the cooked fields and status go back.
-            val current = _savedRecipes.value.firstOrNull { it.id == id } ?: previous
-            replaceRecipe(
-                current.copy(
-                    lastCooked = previous.lastCooked,
-                    timesCooked = previous.timesCooked,
-                    status = previous.status
-                )
-            )
-        }
-        return ok
-    }
+        if (ok) applyCooked(id, previous)
+        ok
+    }.await()
 
-    private fun replaceRecipe(recipe: Recipe) {
-        _savedRecipes.value = _savedRecipes.value.map { if (it.id == recipe.id) recipe else it }
-        if (_selectedRecipe.value?.id == recipe.id) _selectedRecipe.value = recipe
+    // Copies only the cooked fields and status onto the recipe as it is now, so a change made
+    // meanwhile (e.g. favoriting it) isn't overwritten by an older copy.
+    private fun applyCooked(id: String, from: Recipe) {
+        fun Recipe.withCooked() = copy(lastCooked = from.lastCooked, timesCooked = from.timesCooked, status = from.status)
+        _savedRecipes.value = _savedRecipes.value.map { if (it.id == id) it.withCooked() else it }
+        _selectedRecipe.value?.let { if (it.id == id) _selectedRecipe.value = it.withCooked() }
     }
 
     fun cleanTags() {

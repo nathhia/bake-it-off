@@ -220,6 +220,8 @@ fun RecipeDetailContent(
 
     fun markCooked(date: LocalDate) {
         if (savingCooked) return
+        // A new mark makes the previous "Desfazer" stale (undoing it would also wipe this one).
+        snackbarHostState.currentSnackbarData?.dismiss()
         shareScope.launch {
             savingCooked = true
             val result = try { onMarkCooked(date) } finally { savingCooked = false }
